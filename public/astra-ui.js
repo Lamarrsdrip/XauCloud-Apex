@@ -5,7 +5,7 @@
   function row(k,v){return '<div class="row"><span class="k">'+esc(k)+'</span><span class="v">'+esc(v==null?'—':v)+'</span></div>';}
   function label(v){return String(v||'NO SETUP').replace(/_/g,' ');}
   function chatOnlyCard(me,editing){
-    var a=me.astra||{},html='<section class="card" aria-label="Apex AI chat settings"><div class="release-head"><div><h3>Apex AI</h3><p class="settings-subtle">Chat only. The independent trading engine does not require an API key.</p></div><span class="overview-pill">'+(a.hasKey?'Key saved':'Optional')+'</span></div>';
+    var a=me.astra||{},html='<section class="card" aria-label="Apex AI chat settings"><div class="release-head"><div><h3>Apex AI</h3></div><span class="overview-pill '+(a.hasKey?'ok':'off')+'">'+(a.hasKey?'Connected':'Not connected')+'</span></div>';
     if(!editing)return html+'</section>';
     return html+'<div class="field"><label for="astra4-key">Chat API key</label><input type="password" id="astra4-key" autocomplete="new-password" placeholder="'+esc(a.maskedKey||'Optional API key')+'"></div><div class="field"><label for="astra4-model">Chat model</label><input id="astra4-model" value="'+esc(a.researchModel||a.model||'gpt-6-luna')+'" autocomplete="off"></div><div class="release-actions"><button class="btn btn-primary" id="astra4-save">Save chat settings</button><button class="btn btn-ghost" id="astra4-test" '+(!a.hasKey?'disabled':'')+'>Test connection</button><button class="btn btn-danger" id="astra4-remove" '+(!a.hasKey?'disabled':'')+'>Remove keys</button></div><p class="hint">Only chat and explicit connection tests may consume API tokens. No background strategy requests.</p><p id="astra4-result" role="status"></p></section>';
   }

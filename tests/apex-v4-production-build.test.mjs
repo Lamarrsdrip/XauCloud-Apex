@@ -20,11 +20,14 @@ test('the production adapter rejects missing or substituted native source', () =
 });
 
 
-test('production adapter defaults to execution enabled, preserves remote arm and hides research credentials',async()=>{
+test('production adapter defaults to execution enabled, preserves remote arm and exposes native research controls',async()=>{
  const source=await readFile(new URL('../scripts/build-apex-v4-production.mjs',import.meta.url),'utf8');
  assert.ok(source.includes('input bool InpApexExecution = true;'));
- assert.ok(source.includes('const string InpApexEvidenceId ='));
- assert.ok(source.includes('apexStrategy=ApexBasketTesterOnly()?InpApexStrategy:APEX_OUTLOOK_AND_PULLBACK;'));
+ assert.ok(source.includes('Optional research evidence ID (not the license)'));
+ assert.ok(source.includes('InpApexStrategy = APEX_OUTLOOK_AND_PULLBACK;'));
+ assert.ok(source.includes('!GlobalVariableCheck(apexDemoLock)&&!GlobalVariableTemp(apexDemoLock)&&!GlobalVariableCheck(apexDemoLock)'));
+ assert.ok(source.includes('!GlobalVariableSetOnCondition(apexDemoLock,1,0)'));
+ assert.ok(source.includes('Apex V4 deinitializing: reason='));
  assert.ok(source.includes('apexDemoArmed&&apexLastControlAck>0'));
  assert.ok(source.includes('return ApexBasketTesterOnly()||mode==ACCOUNT_TRADE_MODE_DEMO||mode==ACCOUNT_TRADE_MODE_REAL;'));
 });

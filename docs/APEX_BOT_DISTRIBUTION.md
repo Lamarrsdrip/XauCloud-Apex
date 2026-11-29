@@ -11,7 +11,7 @@ environment settings. The production app uses native mode by default.
 [Hostinger Node.js redeployment guide](https://www.hostinger.com/support/how-to-redeploy-a-node-js-application/)
 
 1. Verify that [Apex health](https://apex.xaucloud.io/health) reports
-   version `4.111` and build ID `apex-v4-native-4.111`.
+   version `4.112` and build ID `apex-v4-native-4.112`.
 2. Run `bash scripts/build-apex-v4-mac.sh` from the repository on your Mac and verify a clean MetaEditor result.
    Sign in to [Apex Admin](https://apex.xaucloud.io/#admin). Under **Official
    Apex bot release**, choose `~/Downloads/Apex-V4.ex5`, confirm the compiled
@@ -21,7 +21,7 @@ environment settings. The production app uses native mode by default.
    compiled file using `shasum -a 256`.
 4. In MT5, install the downloaded file under `MQL5/Experts` and allow
    WebRequest to `https://apex.xaucloud.io`. Attach Apex V4 to a supported Gold
-   chart. In Inputs, enter the **License key** and leave **Enable Apex execution** enabled (the default). Enable Algo Trading in the terminal. Use the dashboard to arm the EA; both Pullbacks and Hourly Outlook default to enabled for a new strategy selection. Existing explicit strategy and pause choices are retained. **Settings applied** confirms that MT5
+   chart. In Inputs, enter the **License key** (the optional evidence identifier is not a license field) and leave **Enable Apex execution** enabled (the default). Enable Algo Trading in the terminal. Use the dashboard to arm the EA; both Pullbacks and Hourly Outlook default to enabled for a new strategy selection. Existing explicit strategy and pause choices are retained. **Settings applied** confirms that MT5
    acknowledged both choices.
 
 The build preserves the tested USD hedging setup and checks each requested

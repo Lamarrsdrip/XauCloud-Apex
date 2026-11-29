@@ -28,6 +28,16 @@ test('production adapter defaults to execution enabled, preserves remote arm and
  assert.ok(source.includes('!GlobalVariableCheck(apexDemoLock)&&!GlobalVariableTemp(apexDemoLock)&&!GlobalVariableCheck(apexDemoLock)'));
  assert.ok(source.includes('!GlobalVariableSetOnCondition(apexDemoLock,1,0)'));
  assert.ok(source.includes('Apex V4 deinitializing: reason='));
- assert.ok(source.includes('apexDemoArmed&&apexLastControlAck>0'));
+ assert.ok(source.includes('ApexTerminalPermissions()&&apexDemoArmed&&ApexControlFresh()'));
  assert.ok(source.includes('return ApexBasketTesterOnly()||mode==ACCOUNT_TRADE_MODE_DEMO||mode==ACCOUNT_TRADE_MODE_REAL;'));
+});
+
+
+test('production control adapter refreshes during baskets and rejects stale authorization before entries',async()=>{
+ const source=await readFile(new URL('../scripts/build-apex-v4-production.mjs',import.meta.url),'utf8');
+ assert.ok(source.includes('ulong interval=1000;'));
+ assert.ok(source.includes('GetTickCount64()-apexLastControlAck<=2500'));
+ assert.ok(source.includes('apexDemoArmed=false;apexLastControlAck=0;'));
+ assert.ok(source.includes('Exit checks above take priority; refresh controls before new orders.'));
+ assert.ok(source.includes('Authorization may expire during broker OrderCheck.'));
 });

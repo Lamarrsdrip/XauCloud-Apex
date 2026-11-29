@@ -544,11 +544,13 @@ function nativeSwitch(id,label,checked){return '<label class="switch" title="'+e
 function nativeStrategyControls(me){
  var c=me.candidate||{},mode=c.strategy||'BOTH',armed=me.control?.desired?.armed===true;
  var synced=c.fresh&&c.appliedStrategy===mode&&me.control?.applied?.inSync===true;
+ var blocked=c.fresh?me.control?.applied?.blockedReason:null;
+ var controlNote=blocked==='MT5_EXECUTION_DISABLED'?'Enable Algo Trading and Apex execution in MT5':blocked==='MT5_STRATEGY_DISABLED'?'Enable the selected strategy in MT5 Inputs':synced?'Settings applied':c.fresh?'Waiting for MT5 to apply settings':'Saved preferences · connect MT5 to apply';
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
- +'<p class="apx-muted">'+esc(synced?'Settings applied':c.fresh?'Waiting for MT5 to apply settings':'Saved preferences · connect MT5 to apply')+'</p></section>';
+ +'<p class="apx-muted">'+esc(controlNote)+'</p></section>';
 }
 function nativeBasketCard(c){
  var b=c.basket||{},active=c.fresh&&b.active;

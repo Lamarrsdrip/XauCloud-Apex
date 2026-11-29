@@ -18,8 +18,8 @@
   "nativeBaselineCommit": "a48fffe",
   "nativeRelease": {
     "product": "Apex V4",
-    "version": "4.112",
-    "buildId": "apex-v4-native-4.112",
+    "version": "4.113",
+    "buildId": "apex-v4-native-4.113",
     "filename": "Apex-V4.ex5",
     "sourceFile": "Apex-V4.mq5",
     "buildScript": "scripts/build-apex-v4-mac.sh",

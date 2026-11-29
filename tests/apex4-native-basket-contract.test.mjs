@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {basketFromEntry,clipForEquity,canonicalStrongBasket,nativeOutlookHours,nativeOutlookReplayCsv,nativeBasketStatus,candidateVolumes,basketPolicy,nativeStrategy,nativeStrategyWire} from '../intelligence/apex4-native-basket-contract.mjs';
+import {basketFromEntry,clipForEquity,canonicalStrongBasket,nativeOutlookHours,nativeOutlookReplayCsv,nativeBasketStatus,candidateVolumes,basketPolicy,nativeStrategy,nativeStrategyWire,nativeControlState} from '../intelligence/apex4-native-basket-contract.mjs';
 test('equity tiers and fixed original anchor',()=>{
  for(const [equity,lot] of [[19.99,0],[20,.01],[49.99,.01],[50,.02],[99.99,.02],[100,.05],[200,.10],[500,.20],[1000,.50]])assert.equal(clipForEquity(equity),lot);
  const source='NATIVE_XAUCLOUD_PULLBACK';
@@ -90,4 +90,20 @@ test('both disabled sources cannot publish a new Outlook plan and account metric
  const s=nativeBasketStatus(b,1,true);
  assert.equal(s.balance,100);assert.equal(s.equity,99);assert.equal(s.floatingPL,-1);assert.equal(s.basketLots,0);assert.equal(s.broker,'Test broker');
  assert.equal(s.environment,'REAL');assert.equal(s.currency,'EUR');assert.equal(s.leverage,500);
+});
+
+
+test('dashboard controls distinguish saved intent, fresh acknowledgement and local MT5 permissions',()=>{
+ const both={strategy:'BOTH',terminalArmed:true,controlFresh:true,remoteArmed:true,localExecutionAllowed:true,localPullbackEnabled:true,localOutlookEnabled:true};
+ assert.deepEqual(nativeControlState(both,true,'BOTH'),{inSync:true,blockedReason:null});
+ assert.equal(nativeControlState({...both,controlFresh:false},true,'BOTH').inSync,false);
+ assert.equal(nativeControlState({...both,remoteArmed:false},true,'BOTH').inSync,false);
+ assert.equal(nativeControlState(both,false,'BOTH').inSync,false);
+ assert.equal(nativeControlState({...both,terminalArmed:false,remoteArmed:false},false,'BOTH').inSync,true);
+ assert.equal(nativeControlState(both,true,'OUTLOOK').inSync,false);
+ assert.equal(nativeControlState({...both,localExecutionAllowed:false},true,'BOTH').blockedReason,'MT5_EXECUTION_DISABLED');
+ assert.equal(nativeControlState({...both,localOutlookEnabled:false},true,'BOTH').blockedReason,'MT5_STRATEGY_DISABLED');
+ assert.equal(nativeControlState({...both,strategy:'PULLBACK',localOutlookEnabled:false},true,'PULLBACK').inSync,true);
+ assert.equal(nativeControlState(null,true,'BOTH').inSync,null);
+ assert.equal(nativeControlState({strategy:'OFF',terminalArmed:true},true,'OFF').inSync,true); // legacy terminal compatibility
 });

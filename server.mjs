@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
-import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
+import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST=JSON.parse(fsSync.readFileSync(path.join(__dirname,'version.json'),'utf8'));
@@ -617,13 +617,16 @@ async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision
     // Local commit FIRST, remote delivery afterwards through the durable outbox.
     await atomic(LICENSE_CONFIGS,all);
     if(bumpRevision){
-      lic.commandRevision=revision;
-      lic.pendingCommand=next.armed?'ARM':'DISARM';
-      lic.commandUpdatedAt=new Date().toISOString();
-      lic.updatedAt=lic.commandUpdatedAt;
-      lic.configHash=configHash(next);
-      licenses[key]=lic;
-      await writeLicenses(licenses);
+      await withLock('lic:'+key,async()=>{
+        const latest=await readLicenses(),current=latest[key];
+        if(!current)throw Object.assign(new Error('license_not_found'),{httpStatus:404});
+        current.commandRevision=revision;
+        current.pendingCommand=next.armed?'ARM':'DISARM';
+        current.commandUpdatedAt=new Date().toISOString();
+        current.updatedAt=current.commandUpdatedAt;
+        current.configHash=configHash(next);
+        await writeLicenses(latest);
+      });
     }
     if(APEX4_NATIVE_PREVIEW)return {config:next,revision,configHash:configHash(next),delivery:{status:'NATIVE_LOCAL_SAVED',localSaved:true}};
     const delivery=await syncBridgeConfig(key,next,revision,{queueOnFailure:true});
@@ -1175,7 +1178,7 @@ async function buildMe(key){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
     return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
       armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
-      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{inSync:nativeFresh&&native.terminalArmed!==null?native.terminalArmed===cfg.armed&&native.strategy===candidate.strategy:null,asOf:at}},
+      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at}},
       account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
@@ -1361,21 +1364,23 @@ const server=http.createServer(async(req,res)=>{
       const v=await validateEa(b.license,b.account,{claim:true});
       if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-outlook:'+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      const cfg=await getLicenseConfig(v.key);
-      const strategy=nativeStrategy(v.lic?.nativeStrategy);
-      snapshot.armed=cfg.armed===true;
-      await withLock('lic:'+v.key,async()=>{
+      let strategy;
+      const valid=await withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
-        if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return;
+        if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return false;
+        const cfg=await getLicenseConfig(v.key);
+        strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
         const prev=current.nativeBasket;
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic){
+        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=String(b.account);await writeLicenses(all);
         }
+        return true;
       });
+      if(!valid)return send(403,'NONE|NOT_BOUND');
       // Chat reads this sanitized terminal observation even when Outlook is off.
       await apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
-      if(cfg.armed!==true)return send(200,nativeStrategyWire({armed:false,strategy}));
+      if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy}));
       if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy}));
       try{
         const hours=nativeOutlookHours(process.env.APEX4_NATIVE_OUTLOOK_WAT_HOURS??'8,9');

@@ -67,6 +67,7 @@ export function nativeBasketStatus(input,now,armed){
   preferredVolume:preferred,lastFillVolume:last,freeMargin:optionalFinite(input.freeMargin),equity:optionalFinite(input.equity),balance:optionalFinite(input.balance),floatingPL:optionalFinite(input.floatingPL),basketLots:optionalFinite(input.basketLots),broker:typeof input.broker==='string'?input.broker.slice(0,100):null,
   orderGapMs:Number.isSafeInteger(input.orderGapMs)&&input.orderGapMs>0?input.orderGapMs:null,
   strategy:NATIVE_STRATEGIES.includes(input.strategy)?input.strategy:null,
+  ...Object.fromEntries(['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled'].map(k=>[k,typeof input[k]==='boolean'?input[k]:null])),
   environment:NATIVE_ACCOUNT_MODES.includes(input.environment)?input.environment:null,
   currency:typeof input.currency==='string'&&/^[A-Z][A-Za-z0-9]{2,11}$/.test(input.currency)?input.currency:null,
   leverage:Number.isSafeInteger(input.leverage)&&input.leverage>0?input.leverage:null,
@@ -86,4 +87,12 @@ export function nativeStrategyWire({armed,strategy,plan,signal}){
  if(!armed)return 'NONE|NOT_ARMED|'+strategy;
  if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal)return 'NONE|ARMED_NO_PLAN|'+strategy;
  return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|');
+}
+
+// New terminals report actual local permissions separately from remote command acknowledgement.
+export function nativeControlState(snapshot,armed,strategy){
+ if(!snapshot)return {inSync:null,blockedReason:null};
+ const blockedReason=armed&&snapshot.localExecutionAllowed===false?'MT5_EXECUTION_DISABLED':armed&&((strategy==='BOTH'||strategy==='PULLBACK')&&snapshot.localPullbackEnabled===false||(strategy==='BOTH'||strategy==='OUTLOOK')&&snapshot.localOutlookEnabled===false)?'MT5_STRATEGY_DISABLED':null;
+ const inSync=snapshot.terminalArmed===null?null:!blockedReason&&snapshot.controlFresh!==false&&(snapshot.remoteArmed==null||snapshot.remoteArmed===armed)&&snapshot.terminalArmed===armed&&snapshot.strategy===strategy;
+ return {inSync,blockedReason};
 }

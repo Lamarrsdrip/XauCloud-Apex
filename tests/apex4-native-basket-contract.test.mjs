@@ -62,7 +62,8 @@ test('strategy wire never provides an Outlook plan in pullback-only or paused mo
  const at=Date.parse('2026-11-27T07:00:00Z');
  const signal={id:'a',side:'BUY',entry:3700,grade:'STRONG',status:'ACTIONABLE',publishedAt:at,expiresAt:at+25000};
  const plan=canonicalStrongBasket(signal,[8],at);
- assert.equal(nativeStrategy(undefined),'PULLBACK');
+ assert.equal(nativeStrategy(undefined),'BOTH');
+ assert.equal(nativeStrategy('PULLBACK'),'PULLBACK');
  assert.equal(nativeStrategy('OUTLOOK'),'OUTLOOK');
  assert.equal(nativeStrategy('bad'),'PULLBACK');
  assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal}),'NONE|ARMED_NO_PLAN|PULLBACK');

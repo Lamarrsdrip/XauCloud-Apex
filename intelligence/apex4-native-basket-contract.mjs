@@ -80,7 +80,7 @@ export function nativeBasketStatus(input,now,armed){
 
 export const NATIVE_STRATEGIES=Object.freeze(['OUTLOOK','BOTH','PULLBACK','OFF']);
 export const NATIVE_ACCOUNT_MODES=Object.freeze(['REAL','DEMO']);
-export function nativeStrategy(value,fallback='PULLBACK'){return NATIVE_STRATEGIES.includes(value)?value:fallback;}
+export function nativeStrategy(value,fallback='PULLBACK'){return value==null?'BOTH':NATIVE_STRATEGIES.includes(value)?value:fallback;}
 export function nativeStrategyWire({armed,strategy,plan,signal}){
  if(!NATIVE_STRATEGIES.includes(strategy))throw Error('INVALID_NATIVE_STRATEGY');
  if(!armed)return 'NONE|NOT_ARMED|'+strategy;

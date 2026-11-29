@@ -18,3 +18,13 @@ test('the production adapter rejects missing or substituted native source', () =
   assert.throws(() => adaptVerifiedBaseline({}), expectedError);
   assert.throws(() => adaptVerifiedBaseline({ [NATIVE]: Buffer.from('#property version "4.110"') }), expectedError);
 });
+
+
+test('production adapter defaults to execution enabled, preserves remote arm and hides research credentials',async()=>{
+ const source=await readFile(new URL('../scripts/build-apex-v4-production.mjs',import.meta.url),'utf8');
+ assert.ok(source.includes('input bool InpApexExecution = true;'));
+ assert.ok(source.includes('const string InpApexEvidenceId ='));
+ assert.ok(source.includes('apexStrategy=ApexBasketTesterOnly()?InpApexStrategy:APEX_OUTLOOK_AND_PULLBACK;'));
+ assert.ok(source.includes('apexDemoArmed&&apexLastControlAck>0'));
+ assert.ok(source.includes('return ApexBasketTesterOnly()||mode==ACCOUNT_TRADE_MODE_DEMO||mode==ACCOUNT_TRADE_MODE_REAL;'));
+});

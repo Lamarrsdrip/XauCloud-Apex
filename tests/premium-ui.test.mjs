@@ -107,7 +107,7 @@ test('UI stylesheet and Astra / notification scripts remain linked and parsable'
     assert.match(css,new RegExp('\\.'+cls.replace(/-/g,'\\-')));
 });
 
-test('AI route versioned assets and graceful reload fallback',()=>{assert.match(html,/astra-ui\.js\?v=apex-v4-terminal-ai-status-2/);assert.match(html,/typeof window\.AstraUI\.chatPage/);assert.match(html,/reload-ai/);assert.match(astra,/apex-chat-welcome/);});
+test('AI route versioned assets and graceful reload fallback',()=>{assert.match(html,/astra-ui\.js\?v=apex-v4-terminal-ai-status-3/);assert.match(html,/typeof window\.AstraUI\.chatPage/);assert.match(html,/reload-ai/);assert.match(astra,/apex-chat-welcome/);});
 
 test('command desk places balances before intelligence and keeps execution separate',()=>{
  const {app}=browserFunctions(),out=app.pageDashboard(sample);
@@ -117,3 +117,5 @@ test('command desk places balances before intelligence and keeps execution separ
  assert.doesNotMatch(app.pageCampaigns(sample),/Market &amp; campaign desk|class="apex-intel"/);
  assert.match(app.pageLearning(sample),/AI learning ledger/);
 });
+
+test('Apex AI settings omit internal token usage explanation',()=>{assert.ok(!astra.includes('Only chat and explicit connection tests may consume API tokens.'));});

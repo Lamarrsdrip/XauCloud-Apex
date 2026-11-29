@@ -31,7 +31,7 @@ test('native strategy is license scoped, persisted and acknowledged by terminal 
   assert.equal(me.candidate.appliedStrategy,'BOTH');
  }
  const newLicense='APEX-000000-001000-000001';
- assert.equal(await (await post(terminal,{...b,license:newLicense,account:'654321'})).text(),'NONE|NOT_ARMED|PULLBACK');
+ assert.equal(await (await post(terminal,{...b,license:newLicense,account:'654321'})).text(),'NONE|NOT_ARMED|BOTH');
  assert.equal((await post(terminal,{...b,license:newLicense,account:'wrong'})).status,403);
  const licenses=JSON.parse(await fs.readFile(path.join(dir,'licenses.json'),'utf8'));
  assert.equal(licenses[newLicense].account,'654321');

@@ -40,7 +40,7 @@ export function adaptVerifiedBaseline(files) {
   let source = files['XauCloud-Apex-v4-NativeBasket-TESTER.mq5'].toString('utf8');
   source = replaceOnce(source, '#include "Apex4-M10-Observer-Safety.mqh"', '#include "Apex-V4-Evidence.mqh"');
   source = replaceOnce(source, '#include "Apex4-NativeBasket-Tester.mqh"', '#include "Apex-V4-Engine.mqh"');
-  source = replaceOnce(source, '#property version   "4.110"', '#property version   "4.110"\n#property description "Apex V4"');
+  source = replaceOnce(source, '#property version   "4.110"', '#property version   "4.111"\n#property description "Apex V4"');
   source = replaceOnce(source, '#property link      "https://xaucloud.io"', '#property link      "https://apex.xaucloud.io"');
   source = replaceOnce(source, 'replay ? "TESTER" : "DEMO", AccountInfoInteger(ACCOUNT_LOGIN)',
     'replay ? "TESTER" : ApexAccountEnvironment(), AccountInfoInteger(ACCOUNT_LOGIN)');
@@ -48,13 +48,13 @@ export function adaptVerifiedBaseline(files) {
 
   let engine = files['Apex4-NativeBasket-Tester.mqh'].toString('utf8');
   engine = replaceOnce(engine, 'input bool InpApexNativeDemoExecution = false;',
-    'input bool InpApexExecution = false; // Enable Apex execution');
+    'input bool InpApexExecution = true; // Enable Apex execution');
   engine = replaceOnce(engine, 'input string InpApexNativeLicense = "";',
-    'input string InpApexNativeLicense = ""; // License key');
+    '// License is declared first in the production inputs.');
   engine = replaceOnce(engine,
     '   return ApexBasketTesterOnly()||(InpApexNativeDemoExecution&&AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO);',
     '   const long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);\n' +
-    '   return ApexBasketTesterOnly()||(InpApexExecution&&(mode==ACCOUNT_TRADE_MODE_DEMO||mode==ACCOUNT_TRADE_MODE_REAL));');
+    '   return ApexBasketTesterOnly()||mode==ACCOUNT_TRADE_MODE_DEMO||mode==ACCOUNT_TRADE_MODE_REAL;');
   engine = replaceOnce(engine, 'bool ApexBasketAllowed()',
     'string ApexAccountEnvironment()\n{\n' +
     '   return AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_REAL?"REAL":"DEMO";\n}\n' +
@@ -80,7 +80,40 @@ export function adaptVerifiedBaseline(files) {
     '// Native tester is always offline. The same executor may run on an explicitly\n// opted-in USD hedging demo, never a real account in this candidate.',
     '// Historical replay uses local data. Connected demo and real accounts use the existing Apex controls.');
 
+  engine = replaceOnce(engine, "#include <Trade/Trade.mqh>",
+    "#include <Trade/Trade.mqh>\ninput string InpApexNativeLicense = \"\"; // License key");
+  engine = replaceOnce(engine, "input ENUM_APEX_STRATEGY InpApexStrategy = APEX_PULLBACK_ONLY;",
+    "const ENUM_APEX_STRATEGY InpApexStrategy = APEX_PULLBACK_ONLY;");
+  engine = replaceOnce(engine, "input bool InpApexNativePullbackEnabled = true;",
+    "const bool InpApexNativePullbackEnabled = true;");
+  engine = replaceOnce(engine, "input bool InpApexNativeLiveOutlook = true;",
+    "const bool InpApexNativeLiveOutlook = true;");
+  engine = replaceOnce(engine, "input bool InpApexReplayStrongOutlook = false;",
+    "const bool InpApexReplayStrongOutlook = false;");
+  engine = replaceOnce(engine, "input int InpApexReplayBrokerUtcOffsetMinutes = 0;",
+    "const int InpApexReplayBrokerUtcOffsetMinutes = 0;");
+  engine = replaceOnce(engine, "input int InpApexReplayEntryFreshSeconds = 25;",
+    "const int InpApexReplayEntryFreshSeconds = 25;");
+  engine = replaceOnce(engine, "bool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(apexDemoArmed&&apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=8000));}",
+    "bool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(InpApexExecution&&(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&(bool)MQLInfoInteger(MQL_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT)&&apexDemoArmed&&apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=8000));}");
+  engine = replaceOnce(engine, "   apexStrategy=InpApexStrategy;",
+    "   apexStrategy=ApexBasketTesterOnly()?InpApexStrategy:APEX_OUTLOOK_AND_PULLBACK;");
+  engine = replaceOnce(engine, "      AccountInfoString(ACCOUNT_CURRENCY)!=\"USD\")return false;",
+    "      AccountInfoString(ACCOUNT_CURRENCY)!=\"USD\"){Print(\"Apex V4 initialization: requires a USD hedging demo or real account and valid engine settings\");return false;}");
+  engine = replaceOnce(engine, "if(StringFind(InpApexNativeLicense,\"APEX-\")!=0||StringLen(InpApexNativeLicense)>80)return false;",
+    "if(StringFind(InpApexNativeLicense,\"APEX-\")!=0||StringLen(InpApexNativeLicense)>80){Print(\"Apex V4 initialization: enter your Apex license in License key\");return false;}");
+  engine = replaceOnce(engine, "if(!GlobalVariableTemp(apexDemoLock)||!GlobalVariableSetOnCondition(apexDemoLock,1,0))return false;",
+    "if(!GlobalVariableTemp(apexDemoLock)||!GlobalVariableSetOnCondition(apexDemoLock,1,0)){Print(\"Apex V4 initialization: another Apex instance owns this account in this terminal\");return false;}");
+  engine = replaceOnce(engine, "if(!ApexBasketLoad()){GlobalVariableSet(apexDemoLock,0);apexDemoLockHeld=false;return false;}",
+    "if(!ApexBasketLoad()){Print(\"Apex V4 initialization: existing basket state could not be recovered\");GlobalVariableSet(apexDemoLock,0);apexDemoLockHeld=false;return false;}");
+  engine = replaceOnce(engine, "{GlobalVariableSet(apexDemoLock,0);apexDemoLockHeld=false;return false;}\n   }",
+    "{Print(\"Apex V4 initialization: existing positions require basket state recovery\");GlobalVariableSet(apexDemoLock,0);apexDemoLockHeld=false;return false;}\n   }");
+
   let evidence = files['Apex4-M10-Observer-Safety.mqh'].toString('utf8');
+  evidence = replaceOnce(evidence, "input string InpApexEvidenceId = \"\";",
+    "const string InpApexEvidenceId = \"\";");
+  evidence = replaceOnce(evidence, "input bool InpApexReplayEvidence = false;",
+    "const bool InpApexReplayEvidence = false;");
   evidence = replaceOnce(evidence,
     '   return (bool)MQLInfoInteger(MQL_TESTER) || AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO;',
     '   const long mode=AccountInfoInteger(ACCOUNT_TRADE_MODE);\n' +
@@ -104,7 +137,7 @@ export async function generateApexV4(upstream, destination) {
     await mkdir(join(destination, 'lease'), { recursive: true });
     await Promise.all(Object.entries(adapted).map(([name, bytes]) => writeFile(join(destination, name), bytes)));
     const receipt = {
-      product: 'Apex V4', eaVersion: '4.110', filename: 'Apex-V4.ex5', baseline,
+      product: 'Apex V4', eaVersion: '4.111', filename: 'Apex-V4.ex5', baseline,
       productionSources: Object.fromEntries(Object.entries(adapted).map(([name, bytes]) => [name, hash(bytes)])),
     };
     await writeFile(join(destination, 'Apex-V4.source.json'), JSON.stringify(receipt, null, 2) + '\n');

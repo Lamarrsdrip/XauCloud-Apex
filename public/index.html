@@ -542,7 +542,7 @@ function nativePrice(x){return Number.isFinite(x)?x.toFixed(2):'—';}
 function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div></header>';}
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
 function nativeStrategyControls(me){
- var c=me.candidate||{},mode=c.strategy||'PULLBACK',armed=me.control?.desired?.armed===true;
+ var c=me.candidate||{},mode=c.strategy||'BOTH',armed=me.control?.desired?.armed===true;
  var synced=c.fresh&&c.appliedStrategy===mode&&me.control?.applied?.inSync===true;
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'

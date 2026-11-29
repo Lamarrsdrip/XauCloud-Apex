@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
-import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
+import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST=JSON.parse(fsSync.readFileSync(path.join(__dirname,'version.json'),'utf8'));
@@ -119,7 +119,8 @@ const MANAGER_LEASES=path.join(DATA,'manager-leases.json');
 const APEX_PUBLIC_ORIGIN=String(process.env.APEX_PUBLIC_ORIGIN||'https://apex.xaucloud.io').trim().replace(/\/+$/,'');
 const NOTIFICATIONS=createNotificationEngine({dataDir:DATA,origin:APEX_PUBLIC_ORIGIN,logger:console});
 const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent});
-const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:MANIFEST.version});
+const NATIVE_RELEASE=APEX4_NATIVE_PREVIEW?MANIFEST.nativeRelease:null;
+const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:NATIVE_RELEASE?.version??MANIFEST.version,nativeRelease:NATIVE_RELEASE});
 const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.io').trim().replace(/\/+$/,'');
 const APEX_BRIDGE_SECRET=String(process.env.APEX_BRIDGE_SECRET||'');
 // APEX-AUDIT-021: every remote call is deadline-bounded.
@@ -1159,7 +1160,7 @@ async function buildMe(key){
     strategy:nativeStrategy(lic?.nativeStrategy),appliedStrategy:nativeFresh?native.strategy:null,
     fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:nativeOutlookHours(process.env.APEX4_NATIVE_OUTLOOK_WAT_HOURS??'8,9'),
     outlookKnowledge:await apex4Runtime().then(m=>m.nativeOutlookKnowledgeStatus()).catch(()=>({status:'OUTLOOK_GRADE_UNAVAILABLE',rules:0,strongCases:0})),
-    execution:'DEMO_ONLY',modelExecution:false}
+    execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
   const base={key,status,account:lic?.account||null,lastAccount:lic?.lastAccount||null,
     accountProfile:cfg.accountProfile,licenseTier:lic?.licenseTier||lic?.accountProfile||null,
@@ -1174,8 +1175,8 @@ async function buildMe(key){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
     return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
       armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
-      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{inSync:nativeFresh&&native.terminalArmed!==null?native.terminalArmed===cfg.armed:null,asOf:at}},
-      account:{account:lic.account||null,currency:'USD',balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
+      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{inSync:nativeFresh&&native.terminalArmed!==null?native.terminalArmed===cfg.armed&&native.strategy===candidate.strategy:null,asOf:at}},
+      account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
       astra:await ASTRA.status(key).catch(()=>({status:'AI_ERROR',hasKey:false})),
@@ -1336,8 +1337,8 @@ const server=http.createServer(async(req,res)=>{
 
     if(req.method==='GET'&&u.pathname==='/health')
       return json(res,200,{ok:true,service:'xaucloud-apex',
-        version:MANIFEST.version,buildId:MANIFEST.buildId,eaVersion:MANIFEST.eaVersion,candidateMode:APEX4_NATIVE_PREVIEW?'APEX4_NATIVE_BASKET':APEX4_PREVIEW?'APEX4_DEMO':null,
-        configSchema:CONFIG_SCHEMA,webRequestOrigin:MANIFEST.webRequestOrigin,
+        version:NATIVE_RELEASE?.version??MANIFEST.version,buildId:NATIVE_RELEASE?.buildId??MANIFEST.buildId,eaVersion:NATIVE_RELEASE?.product??MANIFEST.eaVersion,candidateMode:APEX4_NATIVE_PREVIEW?'APEX4_NATIVE_BASKET':APEX4_PREVIEW?'APEX4_DEMO':null,
+        configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
         link:'command-center-style'});
@@ -1351,24 +1352,23 @@ const server=http.createServer(async(req,res)=>{
       };
       if(!APEX4_NATIVE_PREVIEW)return send(503,'NONE|CANDIDATE_DISABLED');
       const b=await body(req,2e6);
-      if(b.environment!=='DEMO')return send(403,'NONE|DEMO_ONLY');
+      if(!NATIVE_ACCOUNT_MODES.includes(b?.environment))return send(403,'NONE|UNSUPPORTED_ACCOUNT_MODE');
+      // Older terminals cannot acknowledge strategy switching. Their existing
+      // positions remain managed locally, and the server does not authorize new entries.
       if(!NATIVE_STRATEGIES.includes(b.strategy))return send(200,'NONE|NOT_ARMED');
-      if(!nativeBasketStatus(b,Date.now(),false))return send(400,'NONE|INVALID_BASKET_STATUS');
+      const snapshot=nativeBasketStatus(b,Date.now(),false);
+      if(!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS');
       const v=await validateEa(b.license,b.account,{claim:true});
       if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-outlook:'+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
       const cfg=await getLicenseConfig(v.key);
       const strategy=nativeStrategy(v.lic?.nativeStrategy);
-      // Previous protocol terminals cannot acknowledge strategy switching.
-      // Leave their open positions managed locally but pause new entries.
-      if(!NATIVE_STRATEGIES.includes(b.strategy))return send(200,'NONE|NOT_ARMED');
-      const snapshot=nativeBasketStatus(b,Date.now(),cfg.armed===true);
-      if(!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS');
+      snapshot.armed=cfg.armed===true;
       await withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
         if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return;
         const prev=current.nativeBasket;
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.diagnostic!==snapshot.diagnostic){
+        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=String(b.account);await writeLicenses(all);
         }
@@ -1386,7 +1386,7 @@ const server=http.createServer(async(req,res)=>{
         const plan=canonicalStrongBasket(signal,hours,now);
         return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal}));
       }catch{
-        // A failed Outlook source must not disable already authorized native demo recognition.
+        // Pullback recognition remains independent of the Outlook source.
         res.setHeader('X-Apex-Outlook-Status','CANONICAL_OUTLOOK_UNAVAILABLE');
         return send(200,nativeStrategyWire({armed:true,strategy}));
       }
@@ -1701,7 +1701,7 @@ const server=http.createServer(async(req,res)=>{
       if(!String(req.headers['content-type']||'').startsWith('application/json'))
         return json(res,415,{error:'json_required'});
       if(u.pathname==='/api/admin/release'){
-        if(APEX4_PREVIEW||APEX4_NATIVE_PREVIEW)return json(res,409,{error:'candidate_mode_cannot_publish_stable_release'});
+        if(APEX4_PREVIEW)return json(res,409,{error:'candidate_mode_cannot_publish_stable_release'});
         if(!throttle('release-publish',ip,5,60*60*1000))return json(res,429,{error:'too_many_release_uploads'});
         const b=await body(req,8_000_000);
         const published=await RELEASE_STORE.publish(b);

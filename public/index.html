@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>XauCloud Apex</title>
+<title>Apex V4</title>
 <meta name="theme-color" content="#0a0b0f">
 <style>
 :root{
@@ -212,7 +212,7 @@ button{cursor:pointer}
 .container{max-width:640px}
 .center-note{text-align:center;color:var(--text-faint);font-size:12.5px;margin-top:18px}
 </style>
-<link rel="stylesheet" href="/premium.css?v=2026-11-25-market-diagnostics" media="all">
+<link rel="stylesheet" href="/premium.css?v=apex-v4-terminal" media="all">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#d8b15a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -243,7 +243,7 @@ button{cursor:pointer}
 <div id="app-shell">
   <div class="topbar">
     <div class="topbar-inner">
-      <div class="topbar-brand"><div class="brand-mark brand-mark-apex" aria-label="Apex">A</div><span>XauCloud Apex</span></div>
+      <div class="topbar-brand"><div class="brand-mark brand-mark-apex" aria-label="Apex">A</div><span>Apex V4</span></div>
       <div class="pills" id="status-pills" aria-live="polite"></div><button class="shell-account" id="shell-account" type="button" aria-label="Open account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button>
     </div>
   </div>
@@ -256,7 +256,7 @@ button{cursor:pointer}
 
 <div class="toast" id="toast"></div>
 
-<script src="/astra-ui.js?v=2026-11-25-market-diagnostics"></script>
+<script src="/astra-ui.js?v=apex-v4-terminal"></script>
 <script>
 (function(){
 'use strict';
@@ -422,6 +422,7 @@ function startPolling(){
     api('/api/auth/me').then(function(me){
       STATE.me = me;
       renderStatusPills();
+      if (STATE.page==='ai') window.AstraUI?.refreshMarket?.(me);
       if (['dashboard','campaigns','history','learning'].indexOf(STATE.page)>=0){
         var main=document.getElementById('main');
         if(main&&main.querySelector('#arm-toggle:disabled,#apx-outlook-toggle:disabled,#apx-pullback-toggle:disabled'))return;
@@ -536,12 +537,12 @@ function deskMetric(label,value,tone,sub){
   return '<div class="desk-metric"><span>'+esc(label)+'</span><strong class="'+(tone||'')+'">'+esc(value)+'</strong>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>';
 }
 
-function nativeMoney(x){return fmtMoney(x,'USD');}
+function nativeMoney(x,currency){return fmtMoney(x,currency||'USD');}
 function nativePrice(x){return Number.isFinite(x)?x.toFixed(2):'—';}
 function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div></header>';}
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
 function nativeStrategyControls(me){
- var c=me.candidate||{},mode=c.strategy||'BOTH',armed=me.control?.desired?.armed===true;
+ var c=me.candidate||{},mode=c.strategy||'PULLBACK',armed=me.control?.desired?.armed===true;
  var synced=c.fresh&&c.appliedStrategy===mode&&me.control?.applied?.inSync===true;
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
@@ -552,7 +553,7 @@ function nativeStrategyControls(me){
 function nativeBasketCard(c){
  var b=c.basket||{},active=c.fresh&&b.active;
  return '<section class="apx-panel apx-compact"><div class="apx-trade-title"><h2 style="margin:0">Active basket</h2><span class="apx-chip">'+esc(active?b.side:'XAUUSD')+'</span></div>'
- +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
+ +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
  +'</section>';
 }
 function nativeMarketCard(c){
@@ -567,14 +568,18 @@ function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh;
  return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(live?'MT5 connected':'MT5 offline'))
  +(!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
- +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL))+'</strong></div></div></section>'
+ +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
  +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div>'+nativeMarketCard(c)+'</div>';
 }
-function nativeSetup(me){
- var lic=me.license||{},c=me.candidate||{};
+function nativeSetup(me,showDownload){
+ var lic=me.license||{},c=me.candidate||{},release=me.release||{};
+ var download=release.available
+   ? '<a class="apx-action" href="/api/session/bot/download" download>Download Apex-V4.ex5</a>'
+   : '<span class="apx-muted">Download pending publication</span>';
  return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip">'+esc(c.fresh?'Connected':'Offline')+'</span></div>'
  +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong>'+esc(lic.account||'Not connected')+'</strong></div>'
- +'<details><summary>Installation instructions</summary><ol><li>Install the current Apex EX5 in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Attach Apex to your XAUUSD chart. Paste the key above into <code>InpApexNativeLicense</code> in Inputs and enable Algo Trading.</li><li>The current native build supports Strategy Tester and explicitly enabled demo accounts. In demo, enable <code>InpApexNativeDemoExecution</code>. Real accounts are not supported by this build.</li></ol><p class="apx-muted">An official downloadable native EX5 is not published yet. Use the compiled native build supplied to you.</p></details>'
+ +(showDownload?'<div class="apx-line"><strong>Apex V4</strong>'+download+'</div>':'')
+ +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Attach Apex V4 to your broker’s Gold chart. Paste the key above into <strong>License key</strong>, turn on <strong>Enable Apex execution</strong> and enable Algo Trading.</li><li>On Overview, use Auto trading and the independent strategy switches. MT5 confirms when settings are applied.</li></ol></details>'
  +'<details><summary>Switch license</summary><div class="field"><label for="f-change-license">New license key</label><input id="f-change-license" autocomplete="off" spellcheck="false" placeholder="APEX-…"></div><div id="change-license-err" class="err-box" role="alert"></div><button class="apx-action" id="change-license-btn">Switch license</button></details></section>';
 }
 
@@ -1063,7 +1068,7 @@ function activateSettingsTab(tab){
 }
 
 function pageSettings(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI')+nativeSetup(me)+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches are on Home. Full-margin baskets without individual stops can be liquidated by the broker.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI')+nativeSetup(me,true)+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches are on Home. Full-margin baskets without individual stops can be liquidated by the broker.</p></section></div>';
 
   var s = me.settings || {};
   var adv = s.advanced || {};

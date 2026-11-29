@@ -27,3 +27,18 @@ test('read-only chat uses the reference pack and never returns an executable ord
  assert.equal(result.answer,'Review upper rejection.');
  assert.equal(result.decisionId,undefined);assert.equal(result.action,undefined);
 });
+
+test('native chat provenance uses the verified terminal evidence timestamp',async()=>{
+ const input={message:'What is Gold doing?'};
+ const fetchImpl=async()=>new Response(JSON.stringify({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'The pullback is developing.'}]}]}));
+ const config={key:'test-key',model:'test-model',input,context:null,fetchImpl,now};
+ const observedAt=new Date(now-5000).toISOString();
+ const fresh=await callAstraChat({...config,apex4Context:{marketStatus:'RECENT_SNAPSHOT',observedAt}});
+ assert.equal(fresh.marketStatus,'RECENT_SNAPSHOT');
+ assert.equal(fresh.observedAt,observedAt);
+ const historical=await callAstraChat({...config,apex4Context:{marketStatus:'HISTORICAL_SNAPSHOT',observedAt}});
+ assert.equal(historical.marketStatus,'HISTORICAL_SNAPSHOT');
+ const future=await callAstraChat({...config,apex4Context:{marketStatus:'RECENT_SNAPSHOT',observedAt:new Date(now+5000).toISOString()}});
+ assert.equal(future.marketStatus,'UNAVAILABLE');
+ assert.equal(future.observedAt,null);
+});

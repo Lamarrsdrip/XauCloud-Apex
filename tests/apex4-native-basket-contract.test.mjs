@@ -62,9 +62,9 @@ test('strategy wire never provides an Outlook plan in pullback-only or paused mo
  const at=Date.parse('2026-11-27T07:00:00Z');
  const signal={id:'a',side:'BUY',entry:3700,grade:'STRONG',status:'ACTIONABLE',publishedAt:at,expiresAt:at+25000};
  const plan=canonicalStrongBasket(signal,[8],at);
- assert.equal(nativeStrategy(undefined),'BOTH');
+ assert.equal(nativeStrategy(undefined),'PULLBACK');
  assert.equal(nativeStrategy('OUTLOOK'),'OUTLOOK');
- assert.equal(nativeStrategy('bad'),'BOTH');
+ assert.equal(nativeStrategy('bad'),'PULLBACK');
  assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal}),'NONE|ARMED_NO_PLAN|PULLBACK');
  assert.equal(nativeStrategyWire({armed:false,strategy:'BOTH',plan,signal}),'NONE|NOT_ARMED|BOTH');
  assert.equal(nativeStrategyWire({armed:true,strategy:'BOTH',plan,signal}),['NATIVE','a','BUY',3700,3705,at/1000,at/1000+25,'BOTH'].join('|'));
@@ -85,7 +85,8 @@ test('native quote and strategy acknowledgment are validated rather than inferre
 test('both disabled sources cannot publish a new Outlook plan and account metrics are real fields',()=>{
  assert.equal(nativeStrategy('OFF'),'OFF');
  assert.equal(nativeStrategyWire({armed:true,strategy:'OFF',plan:{id:'x',side:'BUY'},signal:{}}),'NONE|ARMED_NO_PLAN|OFF');
- const b={basketActive:false,side:0,anchor:0,target:0,positions:0,orders:0,strategy:'OFF',balance:100,equity:99,floatingPL:-1,basketLots:0,broker:'Test broker'};
+ const b={basketActive:false,side:0,anchor:0,target:0,positions:0,orders:0,strategy:'OFF',balance:100,equity:99,floatingPL:-1,basketLots:0,broker:'Test broker',environment:'REAL',currency:'EUR',leverage:500};
  const s=nativeBasketStatus(b,1,true);
  assert.equal(s.balance,100);assert.equal(s.equity,99);assert.equal(s.floatingPL,-1);assert.equal(s.basketLots,0);assert.equal(s.broker,'Test broker');
+ assert.equal(s.environment,'REAL');assert.equal(s.currency,'EUR');assert.equal(s.leverage,500);
 });

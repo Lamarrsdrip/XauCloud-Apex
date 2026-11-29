@@ -25,6 +25,10 @@ if [[ "$name" == "XauCloud-Apex-v4-NativeBasket-TESTER" ]]; then
   src_dir="$(dirname "$source")"
   cp "$src_dir/Apex4-NativeBasket-Tester.mqh" "$src_dir/Apex4-M10-Observer-Safety.mqh" "$build_dir/MQL5/Experts/"
   cp -R "$src_dir/lease" "$build_dir/MQL5/Experts/lease"
+elif [[ "$name" == "Apex-V4" ]]; then
+  src_dir="$(dirname "$source")"
+  cp "$src_dir/Apex-V4-Engine.mqh" "$src_dir/Apex-V4-Evidence.mqh" "$build_dir/MQL5/Experts/"
+  cp -R "$src_dir/lease" "$build_dir/MQL5/Experts/lease"
 fi
 
 # MetaEditor does not consistently return zero after a clean compile in Wine.
@@ -56,7 +60,11 @@ if [[ "$name" == "XauCloud-Apex-v4-NativeBasket-TESTER" ]]; then
 else
   source_stamp="$(shasum -a 256 "$build_dir/MQL5/Experts/$name.mq5" | cut -c1-12)"
 fi
-output="$dest/$name-$source_stamp"
+if [[ "$name" == "Apex-V4" ]]; then
+  output="$dest/$name"
+else
+  output="$dest/$name-$source_stamp"
+fi
 [[ -s "$build_dir/report.txt" ]] && cp "$build_dir/report.txt" "$output.compile.log"
 if [[ ! -s "$binary" ]] || ! grep -q '^Result: 0 errors, 0 warnings,' "$build_dir/report.txt"; then
   printf 'Compilation did not finish cleanly. Build folder: %s\n' "$build_dir" >&2

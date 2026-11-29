@@ -16,5 +16,14 @@
   "astraOrigin": "https://apex.xaucloud.io",
   "strategyKnowledgeVersion": "tradingcartel-breakfast-v1",
   "nativeBaselineCommit": "a48fffe",
+  "nativeRelease": {
+    "product": "Apex V4",
+    "version": "4.110",
+    "buildId": "apex-v4-native-4.110",
+    "filename": "Apex-V4.ex5",
+    "sourceFile": "Apex-V4.mq5",
+    "buildScript": "scripts/build-apex-v4-mac.sh",
+    "baselineCommit": "a1faba971cd58cd768d5a2a6bb54a0b2f628457b"
+  },
   "notes": "Astra strategy authority is opt-in per user; absent/unavailable keys preserve native patched v3.8.8 Lifestyle. L1/L2/L3 sizing and native protections are preserved. Historical v3.8.8 remains immutable. Astra superiority and real user-key model checks require independent forward/replay validation. Compile canonical EA with AstraBridge.mqh."
 }

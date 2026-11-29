@@ -42,3 +42,11 @@ test('native reader rejects foreign, stale and simulated packets on the demo tra
   assert.equal(normalizeNativeEvidence(native, { ...context, quote: { ...quote, ask: Number.NaN } }), undefined);
   assert.ok(normalizeNativeEvidence({ ...native, environment: 'TESTER' }, { ...context, environment: 'TESTER' }));
 });
+
+test('native real-account evidence cannot consume demo or tester telemetry',()=>{
+  const live={...context,environment:'REAL'};
+  assert.ok(normalizeNativeEvidence({...native,environment:'REAL'},live));
+  assert.equal(normalizeNativeEvidence(native,live),undefined);
+  assert.equal(normalizeNativeEvidence({...native,environment:'TESTER'},live),undefined);
+  assert.equal(normalizeNativeEvidence({...native,environment:'REAL'},context),undefined);
+});

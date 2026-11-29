@@ -123,45 +123,420 @@
     document.getElementById('astra-vision-test').onclick=function(){test('vision');};
     request('GET','/api/session/astra/models').then(function(d){var list=document.getElementById('astra-model-options');if(!list)return;(d.models||[]).filter(function(m){return !m.legacy;}).forEach(function(m){var o=document.createElement('option');o.value=m.id;o.label=m.label+' · '+m.provider;list.appendChild(o);});}).catch(function(){});
   }
-  var state={identity:null,history:[],busy:false,epoch:0,refresh:null,status:'',conversationId:null,workspace:'chat',episode:null,loaded:false,stream:''};
-  function resetChat(){state.epoch++;state.identity=null;state.history=[];state.busy=false;state.refresh=null;state.status='';state.conversationId=null;state.workspace='chat';state.episode=null;state.benchmarkId=null;state.loaded=false;state.stream='';}
-  function chatPage(me,workspace){
-    var id=String((me.license||{}).key||(me.license||{}).account||'session');if(state.identity!==id){resetChat();state.identity=id;}
-    if(workspace)state.workspace=workspace;
-    var key=!!(me.astra&&me.astra.hasKey),market=me.astra&&me.astra.investigation;
-    if(state.workspace==='lab'&&me.candidate){state.workspace='chat';}
-    if(state.workspace==='lab')return labPage(me);
-    return '<section class="apex-ai-chat"><header><div class="apex-ai-mark">✦</div><div class="apex-chat-heading"><h2>Apex AI</h2><p>Gold pullbacks &amp; Hourly Outlook</p></div>'+(me.candidate?'':'<button type="button" id="apex-lab-open" class="btn btn-ghost">Research Lab</button>')+'<button type="button" id="apex-chat-clear" class="btn btn-ghost">New chat</button></header><div class="apex-chat-tools"><label for="apex-conversations">Conversations</label><select id="apex-conversations"><option value="">New chat</option></select><button id="apex-chat-rename" class="btn btn-ghost" type="button">Rename</button><button id="apex-chat-delete" class="btn btn-ghost" type="button">Delete</button></div>'
-    +(key?'<div class="apex-market-state">'+(me.candidate?(me.candidate.fresh?'Recent Apex M1 broker data':'Awaiting fresh Apex M1 broker data · attach a chart for research'):(market&&market.freshness==='RECENT'?'Recent MT5 market snapshot':market&&market.freshness==='HISTORICAL'?'Historical MT5 snapshot · not live':'No current MT5 candles · attach a chart or connect Bridge V2'))+'</div>':'<div class="apex-chat-note">Connect your API key in <a href="#settings-ai">AI connection</a> to begin.</div>')
-    +'<div class="apex-chat-thread" id="apex-chat-thread" role="log" aria-live="polite"></div><form id="apex-chat-form"><div id="apex-chat-preview" class="apex-chat-file" hidden><img id="apex-chat-thumb" alt="Chart preview"><span id="apex-chat-name"></span><button id="apex-chat-remove" type="button" aria-label="Remove chart">×</button></div><div class="apex-chat-compose"><label class="apex-attach-button" for="apex-chat-image" title="Attach a gold chart">＋</label><input class="apex-file-input" type="file" id="apex-chat-image" accept="image/png,image/jpeg" aria-label="Attach gold chart"><textarea id="apex-chat-message" aria-label="Message Apex AI" placeholder="Ask about a gold setup…" rows="2" maxlength="4000" '+(key?'':'disabled')+'></textarea><button id="apex-chat-send" type="submit" class="btn btn-primary" '+(key?'':'disabled')+'>Send ↑</button></div><div id="apex-chat-status" class="hint" role="status"></div></form></section>';
+  const chatIcons={
+    history:'<path d="M3 12a9 9 0 1 1 2.6 6.4M3 7v5h5M12 7v5l3 2"/>',
+    newChat:'<path d="M20 11v5a2 2 0 0 1-2 2H8l-4 3V6a2 2 0 0 1 2-2h7M18 3v6m-3-3h6"/>',
+    attach:'<path d="m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8" stroke-linecap="round"/>',
+    send:'<path d="M12 20V4m-6 6 6-6 6 6"/>',
+    close:'<path d="m6 6 12 12M18 6 6 18"/>',
+    latest:'<path d="M12 4v16m-6-6 6 6 6-6"/>'
+  };
+  function chatIcon(name){
+    return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+chatIcons[name]+'</svg>';
   }
+  var state={identity:null,history:[],busy:false,epoch:0,refresh:null,status:'',conversationId:null,workspace:'chat',episode:null,loaded:false,stream:'',draft:'',image:null};
+  let detachChat=null;
+  function resetChat(){
+    if(detachChat)detachChat();
+    Object.assign(state,{epoch:state.epoch+1,identity:null,history:[],busy:false,refresh:null,status:'',conversationId:null,workspace:'chat',episode:null,benchmarkId:null,loaded:false,stream:'',draft:'',image:null});
+  }
+  function feedStatus(me){
+    if(me.candidate)return me.candidate.fresh
+      ? {label:'Recent Apex M1 broker data',tone:'fresh'}
+      : {label:'Awaiting fresh Apex M1 broker data',tone:'muted'};
+    const freshness=me.astra?.investigation?.freshness;
+    if(freshness==='RECENT')return {label:'Recent broker snapshot',tone:'fresh'};
+    if(freshness==='HISTORICAL')return {label:'Historical broker snapshot',tone:'historical'};
+    return {label:'Broker data unavailable',tone:'muted'};
+  }
+  function refreshMarket(me){
+    const badge=document.querySelector('.apex-chat-heading .apex-market-state');
+    if(!badge)return;
+    const feed=feedStatus(me);
+    badge.dataset.feed=feed.tone;
+    badge.title=feed.label;
+    badge.lastChild.textContent=feed.label;
+  }
+  function chatPage(me,workspace){
+    const id=String(me.license?.key||me.license?.account||'session');
+    if(state.identity!==id){resetChat();state.identity=id;}
+    if(workspace)state.workspace=workspace;
+    if(state.workspace==='lab'&&me.candidate)state.workspace='chat';
+    if(state.workspace==='lab')return labPage(me);
+    const feed=feedStatus(me),disabled=me.astra?.hasKey?'':' disabled';
+    return '<section class="apex-ai-chat" aria-labelledby="apex-ai-title"><header class="apex-chat-header"><div class="apex-ai-mark" aria-hidden="true">A</div><div class="apex-chat-heading"><h2 id="apex-ai-title">Apex AI</h2><p class="apex-market-state" data-feed="'+feed.tone+'" title="'+esc(feed.label)+'"><span aria-hidden="true"></span>'+esc(feed.label)+'</p></div><div class="apex-chat-actions"><button type="button" id="apex-history-open" class="apex-chat-tool" aria-label="Conversation history" aria-haspopup="dialog" aria-expanded="false" title="Conversation history">'+chatIcon('history')+'<span>History</span></button><button type="button" id="apex-chat-clear" class="apex-chat-tool" aria-label="New chat" title="New chat">'+chatIcon('newChat')+'<span>New chat</span></button></div></header>'
+      +'<div class="apex-chat-window"><div class="apex-chat-thread" id="apex-chat-thread" role="log" aria-label="Conversation" aria-live="polite"><div class="apex-chat-messages"></div></div><button type="button" id="apex-chat-latest" class="apex-chat-tool" aria-label="Jump to latest message" hidden>'+chatIcon('latest')+'</button></div>'
+      +'<form id="apex-chat-form"><div class="apex-chat-form-inner">'
+      +(disabled?'<p class="apex-chat-note"><a href="#settings-ai">Connect Apex AI</a> to send messages.</p>':'')
+      +'<div id="apex-chat-preview" class="apex-chat-file" hidden><img id="apex-chat-thumb" alt="Chart preview"><span id="apex-chat-name"></span><button id="apex-chat-remove" type="button" class="apex-chat-tool" aria-label="Remove chart">'+chatIcon('close')+'</button></div><div class="apex-chat-compose"><button type="button" id="apex-chat-attach" class="apex-chat-tool" aria-label="Attach a chart" title="Attach a PNG or JPEG chart"'+disabled+'>'+chatIcon('attach')+'</button><input type="file" id="apex-chat-image" accept="image/png,image/jpeg" hidden><textarea id="apex-chat-message" aria-label="Message Apex AI" placeholder="Message Apex AI" rows="1" maxlength="4000"'+disabled+'></textarea><button id="apex-chat-send" type="submit" class="apex-chat-tool" aria-label="Send message" title="Send message" disabled>'+chatIcon('send')+'</button></div><p id="apex-chat-status" role="status"></p></div></form>'
+      +'<dialog class="apex-chat-history" id="apex-chat-history" aria-labelledby="apex-history-title"><div class="apex-history-header"><h3 id="apex-history-title">Conversation history</h3><button type="button" id="apex-history-close" class="apex-chat-tool" aria-label="Close conversation history">'+chatIcon('close')+'</button></div><div id="apex-history-list" aria-live="polite"></div><div id="apex-history-actions" class="apex-history-actions" hidden><button type="button" id="apex-chat-rename" class="apex-chat-tool">Rename</button><button type="button" id="apex-chat-delete" class="apex-chat-tool">Delete</button></div><form id="apex-chat-rename-form" hidden><label for="apex-chat-title">Conversation name</label><input id="apex-chat-title" maxlength="200"><div><button type="submit" class="apex-chat-tool">Save</button><button type="button" id="apex-rename-cancel" class="apex-chat-tool">Cancel</button></div></form><p id="apex-history-status" role="status"></p></dialog></section>';
+  }
+  function markedChatText(text){
+    return esc(text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+  }
+  function recommendation(text){
+    const lines=text.split('\n');
+    const normalized=line=>line.trim().replace(/^#{1,6}\s+|^[-*]\s+/,'').replace(/\*\*/g,'');
+    const headingIndex=lines.findIndex(line=>/^(BUY|SELL)(?:\s+NOW)?(?:\s+[—–-]\s+.+)?$/i.test(normalized(line)));
+    if(headingIndex<0)return null;
+    const anchors=[];
+    let end=headingIndex+1;
+    for(;end<lines.length;end++){
+      const line=normalized(lines[end]);
+      if(!line)continue;
+      const field=line.match(/^(Entry|Stop(?: loss)?|SL|Invalidation|TP\s*[1-9]|Target\s*[1-9]):\s*(\S.*)$/i);
+      if(!field||!/^\$?\d/.test(field[2]))break;
+      anchors.push({label:field[1],value:field[2]});
+    }
+    if(anchors.length<2||!anchors.some(x=>/^entry$/i.test(x.label)))return null;
+    const heading=normalized(lines[headingIndex]);
+    return {heading,side:heading.split(/\s/)[0].toLowerCase(),anchors,before:lines.slice(0,headingIndex).join('\n').trim(),after:lines.slice(end).join('\n').trim()};
+  }
+  function appendChatText(node,text){
+    const idea=recommendation(text);
+    if(!idea){node.innerHTML=markedChatText(text);return;}
+    function prose(value){
+      if(!value)return;
+      const part=document.createElement('div');
+      part.innerHTML=markedChatText(value);
+      node.append(part);
+    }
+    prose(idea.before);
+    const levels=document.createElement('section');
+    levels.className='apex-trade-levels';
+    levels.dataset.side=idea.side;
+    const heading=document.createElement('h3');
+    heading.textContent=idea.heading;
+    const grid=document.createElement('dl');
+    for(const item of idea.anchors){
+      const pair=document.createElement('div');
+      const term=document.createElement('dt'),value=document.createElement('dd');
+      term.textContent=item.label;value.textContent=item.value;
+      pair.append(term,value);grid.append(pair);
+    }
+    levels.append(heading,grid);
+    node.append(levels);
+    prose(idea.after);
+  }
+  function sourceNote(record){
+    const status=record.marketStatus;
+    if(!status){
+      const saved=new Date(record.savedAt);
+      return record.savedAt&&Number.isFinite(saved.getTime())?'Saved response · '+saved.toISOString().slice(0,16).replace('T',' ')+' UTC':'';
+    }
+    if(status==='UNAVAILABLE')return 'Broker data unavailable for this response';
+    const at=new Date(record.observedAt);
+    const time=record.observedAt&&Number.isFinite(at.getTime())?' · '+at.toISOString().slice(11,16)+' UTC':'';
+    if(status==='RECENT_SNAPSHOT')return 'Broker snapshot at request'+time;
+    if(status==='HISTORICAL_SNAPSHOT')return 'Historical broker snapshot'+time;
+    return '';
+  }
+  function fitChat(pane,message){
+    const viewport=window.visualViewport;
+    const bottomNav=document.querySelector('.bottomnav');
+    const topbar=document.querySelector('.topbar');
+    const observer=new ResizeObserver(measure);
+    let focusHeight=0;
+    function measure(){
+      if(!pane.isConnected){cleanup();return;}
+      const height=viewport?.height||window.innerHeight;
+      const mobile=matchMedia('(max-width:899px)').matches;
+      const keyboard=mobile&&document.activeElement===message&&Math.max(window.innerHeight,focusHeight)-height>100;
+      document.body.classList.toggle('apex-chat-keyboard',keyboard);
+      const bottom=bottomNav?.getBoundingClientRect().height||0;
+      pane.style.setProperty('--apex-chat-height',Math.max(160,height+(viewport?.offsetTop||0)-pane.getBoundingClientRect().top-bottom)+'px');
+    }
+    function focus(){focusHeight=viewport?.height||window.innerHeight;measure();}
+    function blur(){focusHeight=0;measure();}
+    const cleanup=()=>{
+      observer.disconnect();
+      window.removeEventListener('resize',measure);
+      viewport?.removeEventListener('resize',measure);
+      viewport?.removeEventListener('scroll',measure);
+      message.removeEventListener('focus',focus);
+      message.removeEventListener('blur',blur);
+      document.body.classList.remove('apex-chat-keyboard');
+      if(detachChat===cleanup)detachChat=null;
+    };
+    if(topbar)observer.observe(topbar);
+    if(bottomNav)observer.observe(bottomNav);
+    window.addEventListener('resize',measure);
+    viewport?.addEventListener('resize',measure);
+    viewport?.addEventListener('scroll',measure);
+    message.addEventListener('focus',focus);
+    message.addEventListener('blur',blur);
+    measure();
+    return cleanup;
+  }
+  window.addEventListener('hashchange',()=>{if(detachChat)detachChat();});
   function bindChat(me){
     if(state.workspace==='lab'){bindLab(me);return;}
-    var thread=document.getElementById('apex-chat-thread'),form=document.getElementById('apex-chat-form');if(!thread||!form)return;
-    var message=document.getElementById('apex-chat-message'),attachment=document.getElementById('apex-chat-image'),send=document.getElementById('apex-chat-send'),status=document.getElementById('apex-chat-status'),clear=document.getElementById('apex-chat-clear'),preview=document.getElementById('apex-chat-preview'),thumb=document.getElementById('apex-chat-thumb');
-    var key=!!(me.astra&&me.astra.hasKey),image=null,selection=0;
-    function append(role,text,url){var node=document.createElement('div');node.className='apex-chat-'+role;if(url){var img=document.createElement('img');img.src=url;img.alt='Uploaded gold chart';img.className='apex-chat-chart';node.appendChild(img);}var body=document.createElement('div');if(role==='assistant'){body.innerHTML=esc(text).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');}else body.textContent=text;node.appendChild(body);if(role==='assistant'&&text!=='Researching market evidence…'){var copy=document.createElement('button');copy.type='button';copy.className='apex-copy';copy.textContent='Copy';copy.onclick=function(){if(navigator.clipboard)navigator.clipboard.writeText(text).then(function(){copy.textContent='Copied';}).catch(function(){copy.textContent='Copy unavailable';});};node.appendChild(copy);}thread.appendChild(node);}
-    function render(){if(!thread.isConnected)return;thread.textContent='';
-      if(!state.history.length&&!state.busy){var w=document.createElement('div');w.className='apex-chat-welcome';w.innerHTML=me.candidate?'<span class="intel-kicker">OUTLOOK &amp; PULLBACK DESK</span><h3>Read the move.</h3><p>Ask about M1 structure, retracement and historical evidence.</p>':'<span class="intel-kicker">REFERENCE PATTERN DESK</span><h3>Find the setup.<br>Understand the move.</h3><p>Research a gold chart, developing rejection or active campaign.</p>';['Analyze an uploaded chart','Explain the latest Apex decision','Compare reversal and continuation'].forEach(function(q){var b=document.createElement('button');b.type='button';b.className='apex-chat-suggestion';b.textContent=q;b.disabled=!key;b.onclick=function(){message.value=q;if(q==='Analyze an uploaded chart'&&!image)attachment.click();else message.focus();};w.appendChild(b);});thread.appendChild(w);}
-      state.history.forEach(function(m){append(m.role,m.text,m.image);});if(state.busy)append('assistant',state.stream||'Researching market evidence…');send.disabled=!key||state.busy;clear.disabled=state.busy;status.textContent=state.status;thread.scrollTop=thread.scrollHeight;}
-    state.refresh=render;render();
-    var conversations=document.getElementById('apex-conversations');
-    async function listChats(){try{var d=await request('GET','/api/session/astra/conversations');if(!conversations.isConnected)return;conversations.innerHTML='<option value="">New chat</option>';(d.conversations||[]).forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.title;conversations.appendChild(o);});conversations.value=state.conversationId||'';}catch(e){state.status='Conversation history unavailable';render();}}
-    conversations.onchange=async function(){if(state.busy){conversations.value=state.conversationId||'';return;}var id=conversations.value;try{var c=id?await request('GET','/api/session/astra/conversations/'+encodeURIComponent(id)):null;if(!thread.isConnected)return;state.conversationId=id||null;state.history=c?(c.messages||[]).map(function(m){return {role:m.role,text:m.text};}):[];state.status='';render();}catch(e){state.status=label(e.message);render();}};
-    document.getElementById('apex-chat-delete').onclick=async function(){if(state.busy||!state.conversationId||!confirm('Delete this conversation?'))return;try{await request('DELETE','/api/session/astra/conversations/'+state.conversationId,{});state.conversationId=null;state.history=[];await listChats();render();}catch(e){state.status=label(e.message);render();}};
-    document.getElementById('apex-chat-rename').onclick=async function(){if(state.busy||!state.conversationId)return;var name=prompt('Conversation name');if(!name||!name.trim())return;try{await request('PATCH','/api/session/astra/conversations/'+state.conversationId,{title:name.trim()});await listChats();}catch(e){state.status=label(e.message);render();}};
-    var labOpen=document.getElementById('apex-lab-open');if(labOpen)labOpen.onclick=function(){if(state.busy)return;location.hash='#lab';};listChats();
-    function clearImage(){selection++;image=null;attachment.value='';preview.hidden=true;thumb.removeAttribute('src');}
-    attachment.onchange=function(){var f=attachment.files[0],n=++selection;image=null;preview.hidden=true;if(!f)return;if(f.size>1000000||!['image/png','image/jpeg'].includes(f.type)){clearImage();status.textContent='Choose a PNG or JPEG under 1 MB.';return;}var r=new FileReader();r.onload=function(){if(n!==selection||!thread.isConnected)return;image=r.result;thumb.src=image;document.getElementById('apex-chat-name').textContent=f.name;preview.hidden=false;};r.onerror=function(){clearImage();status.textContent='Unable to read chart.';};r.readAsDataURL(f);};
-    document.getElementById('apex-chat-remove').onclick=clearImage;
-    clear.onclick=function(){if(state.busy)return;state.history=[];state.conversationId=null;state.status='';conversations.value='';clearImage();render();};
-    form.onsubmit=async function(e){e.preventDefault();var value=message.value.trim();if(!value&&image)value='Analyze this gold chart and identify the developing setup.';if(!value||state.busy||!key)return;if(attachment.files[0]&&!image){status.textContent='Chart still loading.';return;}
-      var selected=image,history=state.history.slice(-24).map(function(m){return {role:m.role,text:m.text.slice(0,6000)};}),epoch=state.epoch;
-      state.busy=true;state.stream='';state.status='';state.history.push({role:'user',text:value,image:selected});message.value='';clearImage();render();
-      try{var result=await streamChat({message:value,image:selected,history:history,conversationId:state.conversationId},function(delta){if(epoch!==state.epoch)return;state.stream+=delta;if(state.refresh)state.refresh();});if(epoch!==state.epoch)return;state.conversationId=result.conversationId||null;state.stream='';listChats();state.history.push({role:'assistant',text:result.answer});state.status=result.marketStatus==='RECENT_SNAPSHOT'?'Snapshot at request: '+result.observedAt:result.marketStatus==='HISTORICAL_SNAPSHOT'?'Historical snapshot: '+result.observedAt:'Chart and reference research · No recent Apex snapshot';}
-      catch(error){if(epoch!==state.epoch)return;state.status='Unable to complete research: '+label(error.message);state.history.pop();if(thread.isConnected)message.value=value;}
-      finally{if(epoch===state.epoch){state.busy=false;state.stream='';state.history=state.history.slice(-200);if(state.refresh)state.refresh();}}
+    if(detachChat)detachChat();
+    const pane=document.querySelector('.apex-ai-chat');
+    if(!pane)return;
+    const byId=id=>pane.querySelector('#'+id);
+    const thread=byId('apex-chat-thread'),messages=thread.querySelector('.apex-chat-messages');
+    const form=byId('apex-chat-form'),message=byId('apex-chat-message'),status=byId('apex-chat-status');
+    const attachment=byId('apex-chat-image'),attach=byId('apex-chat-attach'),send=byId('apex-chat-send');
+    const clear=byId('apex-chat-clear'),preview=byId('apex-chat-preview'),thumb=byId('apex-chat-thumb');
+    const latest=byId('apex-chat-latest'),dialog=byId('apex-chat-history'),openHistory=byId('apex-history-open');
+    const historyList=byId('apex-history-list'),historyActions=byId('apex-history-actions'),historyStatus=byId('apex-history-status');
+    const renameForm=byId('apex-chat-rename-form'),title=byId('apex-chat-title');
+    const key=Boolean(me.astra?.hasKey);
+    const epoch=state.epoch;
+    let selection=0,loadingImage=false,historyPending=false,savedChats=[],pendingBody=null;
+    detachChat=fitChat(pane,message);
+    function active(){return pane.isConnected&&state.epoch===epoch;}
+    function nearBottom(){return thread.scrollHeight-thread.scrollTop-thread.clientHeight<48;}
+    function jump(animate=false){
+      thread.scrollTo({top:thread.scrollHeight,behavior:animate&&!matchMedia('(prefers-reduced-motion:reduce)').matches?'smooth':'auto'});
+    }
+    function scrollState(){latest.hidden=nearBottom()||!state.history.length;}
+    thread.addEventListener('scroll',scrollState,{passive:true});
+    latest.onclick=()=>jump(true);
+    function updateInput(){
+      message.style.height='auto';
+      message.style.height=Math.min(message.scrollHeight,120)+'px';
+      send.disabled=!key||state.busy||loadingImage||(!message.value.trim()&&!state.image);
+      attach.disabled=!key||state.busy;
+      clear.disabled=state.busy;
+      status.textContent=state.status;
+    }
+    function showAttachment(){
+      preview.hidden=!state.image;
+      thumb.onload=()=>{if(nearBottom())jump();};
+      if(state.image)thumb.src=state.image.url;
+      else thumb.removeAttribute('src');
+      byId('apex-chat-name').textContent=state.image?.name||'';
+      updateInput();
+    }
+    function append(record,pending=false){
+      const {role,text,image}=record;
+      const article=document.createElement('article');
+      article.className='apex-chat-'+role;
+      const body=document.createElement('div');
+      if(typeof image==='string'&&/^data:image\/(jpeg|png);base64,/.test(image)){
+        const img=document.createElement('img');
+        img.src=image;img.alt='Attached Gold chart';img.className='apex-chat-chart';
+        article.append(img);
+      }else if(record.hadImage){
+        const note=document.createElement('span');
+        note.className='apex-chat-source';note.textContent='Chart attached';article.append(note);
+      }
+      if(role==='assistant'&&!pending)appendChatText(body,text);
+      else body.textContent=text;
+      article.append(body);
+      if(role==='assistant'&&!pending){
+        const actions=document.createElement('div');actions.className='apex-chat-message-meta';
+        const source=sourceNote(record);
+        if(source){
+          const note=document.createElement('span');note.className='apex-chat-source';note.textContent=source;actions.append(note);
+        }
+        if(navigator.clipboard){
+          const copy=document.createElement('button');
+          copy.type='button';copy.className='apex-copy';copy.textContent='Copy';
+          copy.onclick=()=>navigator.clipboard.writeText(text).then(()=>{copy.textContent='Copied';}).catch(()=>{copy.textContent='Copy unavailable';});
+          actions.append(copy);
+        }
+        if(actions.childNodes.length)article.append(actions);
+      }
+      if(pending)article.classList.add('apex-chat-pending');
+      messages.append(article);
+      return body;
+    }
+    function render(forceBottom=false){
+      if(!active())return;
+      const follow=forceBottom||nearBottom(),top=thread.scrollTop;
+      messages.replaceChildren();pendingBody=null;
+      if(!state.history.length&&!state.busy){
+        const welcome=document.createElement('div');
+        welcome.className='apex-chat-welcome';
+        welcome.innerHTML='<p>Ask about Gold, a pullback setup, or a trading chart.</p>';
+        if(key){
+          const prompts=document.createElement('div');prompts.className='apex-chat-prompts';
+          for(const question of ['Read the current market','Explain the last Apex decision']){
+            const button=document.createElement('button');button.type='button';button.textContent=question;
+            button.onclick=()=>{message.value=question;state.draft=question;updateInput();message.focus();};
+            prompts.append(button);
+          }
+          welcome.append(prompts);
+        }
+        messages.append(welcome);
+      }
+      for(const record of state.history)append(record);
+      if(state.busy)pendingBody=append({role:'assistant',text:state.stream||'Reading the market…'},true);
+      updateInput();
+      if(follow)jump();else thread.scrollTop=top;
+      scrollState();
+    }
+    function updateStream(){
+      if(!active())return;
+      if(!pendingBody){render();return;}
+      const follow=nearBottom();
+      pendingBody.textContent=state.stream;
+      if(follow)jump();
+      scrollState();
+    }
+    state.refresh={render,stream:updateStream};
+    message.value=state.draft;
+    message.oninput=()=>{state.draft=message.value;updateInput();};
+    message.onkeydown=event=>{
+      if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&matchMedia('(pointer:fine)').matches){
+        event.preventDefault();
+        if(!send.disabled)form.requestSubmit();
+      }
     };
+    function clearImage(){
+      selection++;loadingImage=false;state.image=null;attachment.value='';showAttachment();
+    }
+    function loadImage(file){
+      if(!file||!key||state.busy)return;
+      const current=++selection;
+      state.image=null;
+      state.status='';
+      if(file.size>1000000||!['image/png','image/jpeg'].includes(file.type)){
+        clearImage();state.status='Choose a PNG or JPEG under 1 MB.';updateInput();return;
+      }
+      loadingImage=true;showAttachment();
+      const reader=new FileReader();
+      reader.onload=()=>{
+        if(current!==selection||!active())return;
+        state.image={url:reader.result,name:file.name||'Chart'};
+        loadingImage=false;showAttachment();
+      };
+      reader.onerror=()=>{
+        if(current!==selection||!active())return;
+        clearImage();state.status='Unable to read the chart.';updateInput();
+      };
+      reader.readAsDataURL(file);
+    }
+    attach.onclick=()=>attachment.click();
+    attachment.onchange=()=>loadImage(attachment.files[0]);
+    message.onpaste=event=>{
+      const imageFile=Array.from(event.clipboardData?.files||[]).find(f=>f.type.startsWith('image/'));
+      if(imageFile&&key&&!state.busy){event.preventDefault();loadImage(imageFile);}
+    };
+    byId('apex-chat-remove').onclick=clearImage;
+    clear.onclick=()=>{
+      if(state.busy||historyPending)return;
+      state.history=[];state.conversationId=null;state.status='';state.draft='';
+      message.value='';clearImage();render(true);
+      if(key&&matchMedia('(pointer:fine)').matches)message.focus();
+    };
+    function historyError(text){historyStatus.textContent=text;}
+    function renderHistory(){
+      if(!active())return;
+      historyList.replaceChildren();
+      if(!savedChats.length){
+        const empty=document.createElement('p');empty.textContent='No saved conversations';historyList.append(empty);
+      }
+      for(const chat of savedChats){
+        const item=document.createElement('button');item.type='button';item.className='apex-history-item';
+        item.disabled=historyPending||state.busy;
+        if(chat.id===state.conversationId)item.setAttribute('aria-current','true');
+        const name=document.createElement('strong');name.textContent=chat.title||'Untitled conversation';
+        const timestamp=document.createElement('time'),updated=new Date(chat.updatedAt);
+        if(chat.updatedAt&&Number.isFinite(updated.getTime())){
+          timestamp.dateTime=updated.toISOString();
+          timestamp.textContent=updated.toLocaleDateString(undefined,{month:'short',day:'numeric'});
+        }
+        item.append(name,timestamp);item.onclick=()=>selectChat(chat.id);
+        historyList.append(item);
+      }
+      historyActions.hidden=!state.conversationId||state.busy||historyPending||!renameForm.hidden;
+    }
+    async function refreshHistory(){
+      historyPending=true;historyError('Loading conversations…');renderHistory();
+      try{
+        const data=await request('GET','/api/session/astra/conversations');
+        if(!active())return;
+        savedChats=data.conversations||[];historyError('');
+      }catch{
+        if(active())historyError('Conversation history is unavailable.');
+      }finally{historyPending=false;if(active())renderHistory();}
+    }
+    async function selectChat(id){
+      if(historyPending||state.busy)return;
+      historyPending=true;historyError('Opening conversation…');renderHistory();
+      try{
+        const chat=await request('GET','/api/session/astra/conversations/'+encodeURIComponent(id));
+        if(!active())return;
+        state.conversationId=id;state.status='';state.draft='';message.value='';clearImage();
+        state.history=(chat.messages||[]).filter(m=>m.role==='user'||m.role==='assistant').map(m=>({role:m.role,text:m.text,hadImage:m.image===true,savedAt:m.at}));
+        render(true);historyError('');dialog.close();
+      }catch{
+        if(active())historyError('Unable to open this conversation.');
+      }finally{historyPending=false;if(active())renderHistory();}
+    }
+    openHistory.onclick=()=>{
+      dialog.showModal();openHistory.setAttribute('aria-expanded','true');refreshHistory();
+    };
+    byId('apex-history-close').onclick=()=>dialog.close();
+    dialog.onclick=event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)dialog.close();}};
+    dialog.addEventListener('close',()=>{
+      openHistory.setAttribute('aria-expanded','false');renameForm.hidden=true;historyError('');renderHistory();
+    });
+    byId('apex-chat-rename').onclick=()=>{
+      if(!state.conversationId||historyPending)return;
+      title.value=savedChats.find(c=>c.id===state.conversationId)?.title||'';
+      renameForm.hidden=false;renderHistory();title.focus();title.select();
+    };
+    byId('apex-rename-cancel').onclick=()=>{
+      renameForm.hidden=true;renderHistory();byId('apex-chat-rename').focus();
+    };
+    renameForm.onsubmit=async event=>{
+      event.preventDefault();
+      if(historyPending||!state.conversationId||!title.value.trim())return;
+      historyPending=true;historyError('Saving conversation name…');
+      try{
+        await request('PATCH','/api/session/astra/conversations/'+encodeURIComponent(state.conversationId),{title:title.value.trim()});
+        if(!active())return;
+        renameForm.hidden=true;await refreshHistory();
+      }catch{
+        if(active())historyError('Unable to rename this conversation.');
+      }finally{historyPending=false;if(active())renderHistory();}
+    };
+    byId('apex-chat-delete').onclick=async()=>{
+      if(historyPending||!state.conversationId||!confirm('Delete this conversation?'))return;
+      historyPending=true;historyError('Deleting conversation…');renderHistory();
+      try{
+        await request('DELETE','/api/session/astra/conversations/'+encodeURIComponent(state.conversationId),{});
+        if(!active())return;
+        state.conversationId=null;state.history=[];state.status='';state.draft='';message.value='';clearImage();
+        render(true);await refreshHistory();
+      }catch{
+        if(active())historyError('Unable to delete this conversation.');
+      }finally{historyPending=false;if(active())renderHistory();}
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const selected=state.image;
+      const value=message.value.trim()||(selected?'Analyze this Gold chart and identify the developing setup.':'');
+      if(!value||state.busy||!key||loadingImage||historyPending)return;
+      const history=state.history.slice(-24).map(m=>({role:m.role,text:m.text.slice(0,6000)}));
+      state.busy=true;state.stream='';state.status='';state.draft='';
+      state.history.push({role:'user',text:value,image:selected?.url});
+      message.value='';clearImage();render(true);
+      try{
+        const result=await streamChat({message:value,image:selected?.url||null,history,conversationId:state.conversationId},delta=>{
+          if(state.epoch!==epoch)return;
+          state.stream+=delta;state.refresh?.stream();
+        });
+        if(state.epoch!==epoch)return;
+        if(typeof result?.answer!=='string'||!result.answer.trim())throw new Error('INVALID_CHAT_RESPONSE');
+        state.conversationId=result.conversationId||null;
+        state.history.push({role:'assistant',text:result.answer,marketStatus:result.marketStatus,observedAt:result.observedAt});
+      }catch(error){
+        if(state.epoch!==epoch)return;
+        state.history.pop();
+        if(!state.draft){state.draft=value;state.image=selected;}
+        state.status=error.message==='NO_API_KEY'?'Connect Apex AI in settings to try again.':'Apex AI couldn’t reply. Please try again.';
+        if(active()){message.value=state.draft;showAttachment();}
+      }finally{
+        if(state.epoch===epoch){state.busy=false;state.stream='';state.history=state.history.slice(-200);state.refresh?.render();}
+      }
+    };
+    showAttachment();render(true);
   }
   async function streamChat(payload,onDelta){
     var r=await fetch('/api/session/astra/chat',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'text/event-stream'},body:JSON.stringify(payload)});
@@ -208,5 +583,5 @@
     benchButton.onclick=async function(){if(benchButton.disabled)return;var model=document.getElementById('lab-model').checked,n=Number(document.getElementById('lab-n').value),models=Array.from(modelSelect.selectedOptions).map(function(o){return o.value;}),paid=n*(models.length||(model?1:0));if(paid&&!confirm('This benchmark may make up to '+paid+' paid model requests using your keys. Continue?'))return;benchButton.disabled=true;try{var j=await request('POST','/api/session/lab/benchmark',{n:n,includeModel:model,models:models,split:document.getElementById('lab-split').value,mode:document.getElementById('lab-mode').value});state.benchmarkId=j.id;showBenchmark(j);pollBenchmark(j.id);}catch(e){bench.textContent=label(e.message);benchButton.disabled=false;}};
     if(state.benchmarkId){benchButton.disabled=true;pollBenchmark(state.benchmarkId);}render();
   }
-  window.AstraUI={card:card,bind:bind,chatPage:chatPage,bindChat:bindChat,resetChat:resetChat};
+  window.AstraUI={card:card,bind:bind,chatPage:chatPage,bindChat:bindChat,resetChat:resetChat,refreshMarket:refreshMarket};
 })();

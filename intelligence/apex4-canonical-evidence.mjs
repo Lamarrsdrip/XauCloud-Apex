@@ -10,7 +10,7 @@ export function normalizeNativeEvidence(packet, context) {
   const { account, brokerServer, quote, now, environment = 'DEMO' } = context ?? {};
   if (account == null || typeof brokerServer !== 'string' || !brokerServer || !Number.isFinite(now) ||
       !object(quote) || !Number.isFinite(quote.bid) || !Number.isFinite(quote.ask) ||
-      quote.bid <= 0 || quote.ask < quote.bid || !['DEMO', 'TESTER'].includes(environment)) return undefined;
+      quote.bid <= 0 || quote.ask < quote.bid || !['DEMO', 'REAL', 'TESTER'].includes(environment)) return undefined;
   if (!object(packet) || packet.schema !== 'XAUCLOUD_CANONICAL_M10_EVIDENCE_V1' ||
       packet.sourceCommit !== canonicalSourceCommit || packet.sourceSha256 !== canonicalSourceSha256 ||
       packet.environment !== environment || String(packet.account) !== String(account) ||

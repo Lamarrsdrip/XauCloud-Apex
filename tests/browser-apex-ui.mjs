@@ -2,11 +2,17 @@ import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const browser=await chromium.launch({headless:true});
+const savedChatId='5ef30eb6-1abe-4daa-b3e1-5944d788973b';
+const chart=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WQagAAAAASUVORK5CYII=','base64');
+const recommendation='**SELL — Bearish pullback**\n\n**Entry:** 3654.20\nStop loss: 3658.50\nTP1: 3650.00\nTP2: 3646.00\nTP3: 3640.00\n\n**Reason:** Bearish structure is intact.';
 const sample={dataAvailable:true,license:{key:'TEST-LICENSE',status:'ACTIVE',account:'123'},account:{balance:1000,equity:1010,freeMargin:800,currency:'USD',broker:'Demo'},mt5:{status:'CONNECTED'},control:{desired:{armed:true},applied:{inSync:true}},astra:{hasKey:true,enabled:true,status:'ASTRA_READY'},history:[],recentHuman:[]};
 try{
  for(const size of [{width:390,height:844},{width:1366,height:900}]){
   let dashboard=sample;
-  const page=await browser.newPage({viewport:size}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  let savedChat={id:savedChatId,title:'Gold pullback notes',updatedAt:'2026-11-28T15:04:00Z',messages:[{role:'user',text:'What happened at the sweep?',image:true},{role:'assistant',text:'The archived setup reversed after the sweep.'}]};
+  const sent=[];
+  const mobile=size.width<600;
+  const page=await browser.newPage({viewport:size,isMobile:mobile,hasTouch:mobile}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://apex.test/**',async route=>{
     const u=new URL(route.request().url());
     if(u.pathname==='/api/auth/me')return route.fulfill({json:dashboard});
@@ -20,7 +26,18 @@ try{
       dashboard={...dashboard,control:{desired:{armed},applied:{inSync:true}}};
       return route.fulfill({json:{ok:true,inSync:true}});
     }
-    if(u.pathname==='/api/session/astra/chat')return route.fulfill({contentType:'text/event-stream',body:'event: delta\ndata: {"delta":"Reference setup research response"}\n\nevent: done\ndata: {"answer":"Reference setup research response","marketStatus":"UNAVAILABLE"}\n\n'});
+    if(u.pathname==='/api/session/astra/chat'){
+      const input=route.request().postDataJSON();sent.push(input);
+      const answer=input.image?recommendation:'Reference setup research response';
+      const result={answer,conversationId:savedChatId,marketStatus:input.image?'RECENT_SNAPSHOT':'UNAVAILABLE',observedAt:input.image?'2026-11-28T15:04:00Z':null};
+      return route.fulfill({contentType:'text/event-stream',body:'event: delta\ndata: '+JSON.stringify({delta:answer})+'\n\nevent: done\ndata: '+JSON.stringify(result)+'\n\n'});
+    }
+    if(u.pathname==='/api/session/astra/conversations')return route.fulfill({json:{conversations:savedChat?[savedChat]:[]}});
+    if(u.pathname==='/api/session/astra/conversations/'+savedChatId){
+      if(route.request().method()==='PATCH')savedChat={...savedChat,title:route.request().postDataJSON().title};
+      if(route.request().method()==='DELETE')savedChat=null;
+      return route.fulfill({json:savedChat||{removed:true}});
+    }
     const episode={id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',prefix:Array.from({length:180},(_,i)=>({o:1000+i*.1,h:1000+i*.1+.2,l:1000+i*.1-.2,c:1000+i*.1+.1})),quote:{bid:1017.9,ask:1018.1},atr:1,predictions:[]};
     if(u.pathname==='/api/session/lab/new')return route.fulfill({json:episode});
     if(u.pathname.endsWith('/predict'))return route.fulfill({json:{...episode,predictions:[{source:'ENGINE',hash:'a'.repeat(64),prediction:{direction:'SELL',stage:'READY',reasoning:'Test setup',entryCondition:'Now',invalidationPrice:1020,targetPrice:1016,confidence:50}}]}});
@@ -66,8 +83,57 @@ try{
   await page.locator('[data-nav="dashboard"]:visible').click();
   await page.locator('[data-nav="ai"]:visible').click();
   await page.getByText('Reference setup research response',{exact:true}).waitFor();
+  const composer=page.getByRole('textbox',{name:'Message Apex AI'});
+  await composer.fill('Draft Gold question');
+  dashboard={...sample,astra:{...sample.astra,investigation:{freshness:'RECENT'}}};
+  await page.getByText('Recent broker snapshot',{exact:true}).waitFor();
+  assert.equal(await composer.inputValue(),'Draft Gold question');
+  await page.locator('[data-nav="dashboard"]:visible').click();
+  await page.locator('[data-nav="ai"]:visible').click();
+  assert.equal(await composer.inputValue(),'Draft Gold question');
+  const history=page.getByRole('button',{name:'Conversation history',exact:true});
+  await history.click();
+  await page.getByRole('button',{name:/Gold pullback notes/}).click();
+  await page.getByText('The archived setup reversed after the sweep.',{exact:true}).waitFor();
+  await page.getByText('Chart attached',{exact:true}).waitFor();
+  await history.click();
+  await page.getByRole('button',{name:'Rename',exact:true}).click();
+  await page.getByRole('textbox',{name:'Conversation name'}).fill('Reviewed Gold setup');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByRole('button',{name:/Reviewed Gold setup/}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#apex-chat-image').setInputFiles({name:'gold-chart.png',mimeType:'image/png',buffer:chart});
+  await page.getByText('gold-chart.png',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Remove chart'}).click();
+  assert.equal(await page.locator('#apex-chat-preview').isVisible(),false);
+  await page.locator('#apex-chat-image').setInputFiles({name:'gold-chart.png',mimeType:'image/png',buffer:chart});
+  await page.getByText('gold-chart.png',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Send message'}).click();
+  const levels=page.locator('.apex-trade-levels');
+  await levels.getByRole('heading',{name:'SELL — Bearish pullback'}).waitFor();
+  assert.deepEqual(await levels.locator('dd').allTextContents(),['3654.20','3658.50','3650.00','3646.00','3640.00']);
+  await page.getByText('Broker snapshot at request · 15:04 UTC',{exact:true}).waitFor();
+  assert.equal(sent.at(-1).image,'data:image/png;base64,'+chart.toString('base64'));
+  assert.equal(sent.at(-1).conversationId,savedChatId);
+  if(mobile){
+    await composer.focus();
+    await page.setViewportSize({width:size.width,height:550});
+    await page.waitForFunction(()=>document.body.classList.contains('apex-chat-keyboard'));
+    const sendBounds=await page.getByRole('button',{name:'Send message'}).boundingBox();
+    assert.ok(sendBounds.y+sendBounds.height<=552);
+    await composer.evaluate(input=>input.blur());
+    await page.setViewportSize(size);
+    await page.waitForFunction(()=>!document.body.classList.contains('apex-chat-keyboard'));
+  }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-ai-'+size.width+'.png'});
+  await history.click();
+  await page.getByRole('button',{name:/Reviewed Gold setup/}).waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await page.getByText('No saved conversations',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByText('Ask about Gold, a pullback setup, or a trading chart.',{exact:true}).waitFor();
   await page.locator('[data-nav="lab"]:visible').click();
   await page.getByRole('heading',{name:'Strategy Research Lab'}).waitFor();
   await page.getByRole('button',{name:'New episode'}).click();
@@ -94,7 +160,7 @@ try{
   await page.getByRole('heading',{name:'Apex AI',exact:true}).waitFor();
   await page.getByText('Awaiting fresh Apex M1 broker data',{exact:false}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Research Lab'}).count(),0);
-  dashboard={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',status:'AWAITING_NATIVE_TERMINAL',strategy:'BOTH',fresh:false,basket:null,appliedStrategy:null,hoursWAT:[8,9],outlookKnowledge:{status:'OUTLOOK_GRADE_UNAVAILABLE'}},mt5:{status:'DISCONNECTED'}};
+  dashboard={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',status:'AWAITING_NATIVE_TERMINAL',strategy:'BOTH',fresh:false,basket:null,appliedStrategy:null,hoursWAT:[8,9],outlookKnowledge:{status:'OUTLOOK_GRADE_UNAVAILABLE'}},mt5:{status:'DISCONNECTED'},release:{available:true}};
   await page.goto('https://apex.test/');
   await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
   assert.equal(await page.locator('#apx-outlook-toggle').isChecked(),true);
@@ -113,6 +179,11 @@ try{
   await page.locator('[data-nav="settings"]:visible').click();
   await page.getByRole('heading',{name:'Connect MT5',exact:true}).waitFor();
   assert.equal(await page.locator('#apx-copy-license').count(),1);
+  const download=page.getByRole('link',{name:'Download Apex-V4.ex5',exact:true});
+  assert.equal(await download.getAttribute('href'),'/api/session/bot/download');
+  await page.getByText('Installation instructions',{exact:true}).click();
+  await page.locator('#main').getByText('License key',{exact:true}).waitFor();
+  await page.getByText('Enable Apex execution',{exact:true}).waitFor();
   assert.equal(await page.locator('#apx-outlook-toggle').count(),0);
   assert.equal(await page.locator('#astra4-key').count(),1);
   assert.equal(await page.getByText('Apex 4 demo preview',{exact:true}).count(),0);

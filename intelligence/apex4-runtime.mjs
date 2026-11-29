@@ -6,6 +6,7 @@ import {buildEvidencePack} from './xaucloud/aiTraderBrain.ts';
 import { brainScope, createApexTradeBrain } from './apex4-trade-brain.mjs';
 import { checkEducation } from './apex4-pullback-education.mjs';
 import { canonicalSourceCommit, readNativeEvidence, normalizeNativeEvidence } from './apex4-canonical-evidence.mjs';
+import { NATIVE_ACCOUNT_MODES } from './apex4-native-basket-contract.mjs';
 const states=new Map();
 const accountLocks=new Map();
 let brain=null;
@@ -212,24 +213,27 @@ const nativeHourlyPublications=new Map();
 export async function nativeOutlookForBasket(key,account,input,now,hours){
  const scope=idOf(key,account),hour=Math.floor(now/3600000);
  if(!hours.includes(new Date(now+3600000).getUTCHours())||now%3600000>=60000)return {status:'OUTSIDE_OUTLOOK_WINDOW',signal:null};
- return withAccountLock('native:'+scope,async()=>{
-  const old=nativeHourlyPublications.get(scope);
+ const { environment }=input;
+ if(!NATIVE_ACCOUNT_MODES.includes(environment))return {status:'UNSUPPORTED_ACCOUNT_MODE',signal:null};
+ const brokerServer=typeof input.brokerServer==='string'?input.brokerServer:typeof input.broker==='string'?input.broker:'';
+ const terminalScope=[scope,environment,brokerServer.toLowerCase()].join(':');
+ return withAccountLock('native:'+terminalScope,async()=>{
+  const old=nativeHourlyPublications.get(terminalScope);
   if(old?.hour===hour)return old.signal.expiresAt>now?{status:'STRONG',signal:old.signal}:{status:'OUTLOOK_EXPIRED',signal:null};
   const k=await knowledge();
   if(!k||!k.rules.length||!k.history?.STRONG?.signals)return {status:'OUTLOOK_GRADE_UNAVAILABLE',signal:null};
-  const brokerServer=typeof input.brokerServer==='string'?input.brokerServer:'';
-  // Optional operator-controlled local file is preferred. Authenticated demo
-  // terminal packets are untrusted observations, never proof of live fills or
+  // Optional operator-controlled local file is preferred. Authenticated
+  // terminal packets are observations, never proof of broker fills or
   // historical training labels. Source/schema/freshness/account are checked.
   const q=sanitizeQuote(input.nativeEvidence?.quote,now);
   if(!q||!brokerServer)return {status:'AWAITING_NATIVE_EVIDENCE',signal:null};
-  const canonical=await readNativeEvidence(scope,{account,brokerServer,quote:q,now})
-    ??normalizeNativeEvidence(input.nativeEvidence,{account,brokerServer,quote:q,now});
+  const context={account,brokerServer,quote:q,now,environment};
+  const canonical=await readNativeEvidence(scope,context)??normalizeNativeEvidence(input.nativeEvidence,context);
   let bars;
   try{bars=normalizeBars(input.bars);}catch{return {status:'INVALID_NATIVE_BARS',signal:null};}
   const result=independentNativeOutlook(bars,q,now,k,canonical,hours);
   if(result.signal){
-   nativeHourlyPublications.set(scope,{hour,signal:result.signal});
+   nativeHourlyPublications.set(terminalScope,{hour,signal:result.signal});
    while(nativeHourlyPublications.size>128)nativeHourlyPublications.delete(nativeHourlyPublications.keys().next().value);
   }
   return result;
@@ -253,12 +257,16 @@ export async function nativeChatContext(key,now=Date.now()){
  const s=nativeChatObservations.get(key);
  const context=await chatContext(key,now);
  const native=!!s&&now-s.observedAt<=10000?s:null;
+ const quote=s?.quote;
+ const observedAt=Number.isSafeInteger(quote?.atMs)?new Date(quote.atMs).toISOString():null;
+ const marketStatus=observedAt?(native&&now-quote.atMs<=10000?'RECENT_SNAPSHOT':'HISTORICAL_SNAPSHOT'):'UNAVAILABLE';
  return {...context,mode:'APEX_NATIVE_CHAT_ONLY',
-   nativeTerminal:native,nativeAgeMs:s?now-s.observedAt:null,
+   nativeTerminal:native,nativeAgeMs:s?now-s.observedAt:null,marketStatus,observedAt,
+   historicalNativeQuote:marketStatus==='HISTORICAL_SNAPSHOT'?quote:null,
    nativeMarketPolicy:{source:'XauCloud native classifier and vendored opportunity-engine features',frames:['M1','M5','M15','H1'],signals:'two-sided evidence, not probability',
     patterns:['trend continuation','countertrend pullback scalp','reversal reclaim','liquidity sweep','structure reclaim','rejection','momentum recovery'],
     countertrend:'original 5/6 immediate exhaustion evidence plus reclaim; compare both sides',
-    execution:'fixed original entry +/- $5, dynamic margin lots, no individual SL; tester/demo only',outlook:'independent STRONG historical grade, 08–10 WAT default',
+    execution:'fixed original entry +/- $5, dynamic margin lots, no individual SL',outlook:'independent STRONG historical grade, 08–10 WAT default',
     limitations:'Previous classroom fixed-SL outcomes do not validate this basket. No automatic AI execution. Native terminal diagnostics are observations, not independently verified orders.'},
    outlookKnowledge:await nativeOutlookKnowledgeStatus()};
 }

@@ -1,6 +1,40 @@
 # Apex compiled-bot distribution and onboarding email
 
-## Scope
+## Apex V4 on Hostinger
+
+The Node.js app at `apex.xaucloud.io` is linked to `Lamarrsdrip/XauCloud-Apex`
+on `main`. A merge triggers deployment when auto-deploy is active. To deploy
+manually, open the Apex website dashboard in hPanel and select **Deployments →
+Redeploy**. Confirm `main`, Node.js 22 or later, and `npm start` as the start
+command. Keep the existing persistent `DATA_DIR`, production secrets and
+environment settings. The production app uses native mode by default.
+[Hostinger Node.js redeployment guide](https://www.hostinger.com/support/how-to-redeploy-a-node-js-application/)
+
+1. Verify that [Apex health](https://apex.xaucloud.io/health) reports
+   version `4.110` and build ID `apex-v4-native-4.110`.
+2. Run `bash scripts/build-apex-v4-mac.sh` from the repository on your Mac and verify a clean MetaEditor result.
+   Sign in to [Apex Admin](https://apex.xaucloud.io/#admin). Under **Official
+   Apex bot release**, choose `~/Downloads/Apex-V4.ex5`, confirm the compiled
+   version and publish it.
+3. Sign in with an active license, open **Settings**, and download
+   `Apex-V4.ex5`. Compare its SHA-256 with the published value and the original
+   compiled file using `shasum -a 256`.
+4. In MT5, install the downloaded file under `MQL5/Experts` and allow
+   WebRequest to `https://apex.xaucloud.io`. Attach Apex V4 to a supported Gold
+   chart. In Inputs, enter the **License key** and turn on **Enable Apex execution**. Enable Algo Trading in the terminal. Use the dashboard to arm the EA and set Pullbacks and
+   Hourly Outlook independently. **Settings applied** confirms that MT5
+   acknowledged both choices.
+
+The build preserves the tested USD hedging setup and checks each requested
+order against the connected broker's margin and volume rules. For a license
+already bound to another MT5 account, use the existing admin account binding
+before connecting the new terminal.
+
+The native EX5 is stored under `DATA_DIR/bot-releases/apex-v4`. The dashboard
+download is the V4 delivery path. The separate email bridge documented below
+uses the legacy filename format.
+
+## Legacy release and email bridge scope
 
 These features ship together across **two repositories**:
 
@@ -9,7 +43,7 @@ These features ship together across **two repositories**:
 
 Deploy the **XauCloud email bridge first**, then Apex. The existing XauCloud SMTP settings (official sender) are reused; never copy XauCloud SMTP passwords to Apex.
 
-## Publish the first compiled bot (mandatory)
+## Publish the legacy compiled bot
 
 The Apex repository currently contains v3.10.0 source, **not a current compiled .ex5**. The old archived v2.2.0.ex5 must **never** be served as v3.10.0.
 

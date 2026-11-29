@@ -235,25 +235,6 @@ a:hover{text-decoration-color:var(--gold)}
 #apex-notifications-card .apn-btn.primary{background:var(--gold);color:#1b1c1c;border-color:var(--gold)}
 #apex-notifications-card .apn-ios{background:#232d35;border-radius:12px;color:#c6d1da;opacity:1;line-height:1.65}
 
-/* Dedicated research conversation; not a trading control panel. */
-.apex-ai-chat{max-width:840px;margin:0 auto;min-width:0;display:flex;flex-direction:column;gap:14px}
-.apex-ai-chat header{display:flex;align-items:center;gap:12px;padding:0 0 14px;border-bottom:1px solid var(--border)}
-.apex-ai-chat header h2{margin:0;font-size:21px;letter-spacing:-.03em;color:var(--text)}
-.apex-ai-chat header p{margin:2px 0 0;font-size:12px;color:var(--text-dim)}
-.apex-ai-chat header button{margin-left:auto;width:auto}
-.apex-ai-mark{display:grid;place-items:center;width:39px;height:39px;border:1px solid var(--border);border-radius:12px;color:#e4c68f;background:var(--bg-elev);font-size:23px}
-.apex-chat-thread{display:flex;flex-direction:column;gap:20px;min-height:300px;max-height:58dvh;overflow-y:auto;overscroll-behavior:contain;padding:12px 2px;scrollbar-width:thin}
-.apex-chat-assistant,.apex-chat-user{font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;max-width:95%;color:var(--text)}
-.apex-chat-assistant{align-self:flex-start;padding:2px 0}
-.apex-chat-user{align-self:flex-end;border:1px solid var(--border);background:var(--bg-elev-2);padding:10px 14px;border-radius:15px}
-.apex-chat-note{color:var(--text-dim);padding:12px;background:var(--bg-elev);border-radius:12px}
-.apex-chat-compose{display:flex;gap:9px;align-items:flex-end}
-.apex-chat-compose textarea{resize:vertical;min-height:54px;max-height:180px;flex:1;min-width:0;border:1px solid var(--border);border-radius:14px;background:var(--bg-elev);color:var(--text);padding:12px;font:inherit}
-.apex-chat-compose button{width:auto;min-height:48px}
-.apex-chat-attachment{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--text-dim);font-size:11px;margin-bottom:8px}
-.apex-chat-attachment input{max-width:100%;font-size:12px}
-#apex-chat-status{margin-top:8px;min-height:18px}
-
 :root{--bg:#0d1117;--bg-elev:#151b23;--bg-elev-2:#1b2430;--border:#2b3542;--text:#f2f4f7;--text-dim:#b0bac8;--gold:#d8b477}
 .layout,.topbar-inner{max-width:1440px}.overview-title,.page-title{font-size:clamp(23px,3vw,30px);font-weight:690;letter-spacing:-.035em}
 .overview-top{margin-bottom:18px}.overview-eyebrow,.intel-kicker{font-size:10px;letter-spacing:.12em;font-weight:680;color:#c9a66b}
@@ -269,26 +250,26 @@ a:hover{text-decoration-color:var(--gold)}
 .intel-grid span,.intel-grid small{display:block;font-size:11px;color:var(--text-dim)}.intel-grid strong{display:block;font-size:14px;font-weight:650;margin:4px 0;overflow-wrap:anywhere}
 .intel-grid .intel-buy{color:var(--green)}.intel-grid .intel-sell{color:var(--red)}
 .intel-foot{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding:10px 17px;color:var(--text-dim);font-size:11px}.intel-foot a{color:#e6c58d;text-decoration:none}
-.main[data-page="ai"]{padding-top:16px;padding-bottom:16px}
-.apex-ai-chat{max-width:850px;min-height:0;gap:0;height:calc(100dvh - 112px);border:1px solid var(--border);border-radius:14px;background:var(--bg);overflow:hidden}
-.apex-ai-chat header{flex:none;padding:13px 17px;background:var(--bg-elev);gap:10px}.apex-chat-heading{min-width:0}.apex-chat-heading h2{font-size:18px;line-height:1.2}.apex-chat-heading p{font-size:11px}
-.apex-ai-chat header button{font-size:12px;min-height:34px;padding:6px 10px;white-space:nowrap}.apex-chat-thread{flex:1;min-height:0;max-height:none;padding:20px clamp(12px,4vw,34px);gap:20px}
-.apex-chat-assistant,.apex-chat-user{font-size:14px;line-height:1.65;max-width:88%}.apex-chat-assistant{max-width:100%;padding:0}.apex-chat-user{border:0;background:var(--bg-elev-2);padding:10px 13px;border-radius:14px 14px 4px 14px}
-.apex-chat-welcome{margin:auto 0;max-width:490px}.apex-chat-welcome h3{font-size:clamp(22px,4vw,31px);line-height:1.2;letter-spacing:-.04em;margin:10px 0}.apex-chat-welcome p{color:var(--text-dim);margin:0 0 14px}
-.apex-chat-suggestion{display:block;width:100%;text-align:left;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev);font-size:13px;padding:10px 12px;margin:7px 0}.apex-chat-suggestion:hover{border-color:var(--gold)}.apex-chat-suggestion:disabled{opacity:.45}
-#apex-chat-form{flex:none;padding:10px 14px 12px;border-top:1px solid var(--border);background:var(--bg-elev)}.apex-chat-compose{align-items:center;gap:8px}.apex-chat-compose textarea{background:var(--bg);font-size:16px;min-height:44px;max-height:120px;resize:none;border-radius:10px}
-.apex-chat-compose button{min-height:42px;padding:8px 12px;font-size:13px;border-radius:9px;white-space:nowrap}.apex-attach-button{display:grid;place-items:center;flex:0 0 36px;height:36px;border:1px solid var(--border);border-radius:10px;font-size:24px;cursor:pointer}
-.apex-file-input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}.apex-chat-file{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:11px}.apex-chat-file[hidden]{display:none}
-.apex-chat-file img{width:44px;height:44px;object-fit:cover;border-radius:5px}.apex-chat-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.apex-chat-file button{margin-left:auto;background:none;border:0;font-size:22px}
-.apex-chat-chart{display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:8px;margin-bottom:8px}
-#apex-chat-status{font-size:11px;min-height:14px;margin-top:6px;overflow-wrap:anywhere}.apex-chat-note{margin:8px 12px;font-size:12px}
-@media(max-width:899px){.main[data-page="ai"]{padding:0 0 calc(76px + var(--safe-b))}.apex-ai-chat{height:calc(100dvh - 136px - var(--safe-t) - var(--safe-b));min-height:260px;border:0;border-radius:0}.intel-grid{grid-template-columns:1fr 1fr}.intel-grid>div:nth-child(2){border-right:0}.intel-grid>div:nth-child(-n+2){border-bottom:1px solid var(--border)}.intel-grid>div{padding:11px 13px}.bottomnav .navitem{font-size:10px;min-width:0;min-height:54px;padding:6px 2px}.intel-heading{padding:13px}.intel-heading h2{font-size:15px}.intel-foot{padding:10px 13px}.overview-layout{grid-template-columns:1fr}.apex-chat-heading p{font-size:10px}}
-@media(max-width:380px){.apex-ai-chat header{padding:10px}.apex-chat-heading p{display:none}.intel-link{font-size:11px}.bottomnav .navitem{font-size:9px}}
 
-.apex-chat-tools{display:flex;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--border);font-size:11px;color:var(--text-dim);flex-wrap:wrap}
-.apex-chat-tools select{flex:1;min-width:100px;max-width:100%;background:var(--bg-elev);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px;font:inherit}
-.apex-chat-tools .btn,.apex-copy{width:auto;min-height:28px;padding:4px 8px;font-size:11px}
-.apex-copy{display:block;margin-top:5px;background:transparent;border:0;color:var(--text-dim);cursor:pointer}
+
+
+
+
+
+
+
+
+
+
+
+
+@media(max-width:899px){.intel-grid{grid-template-columns:1fr 1fr}.intel-grid>div:nth-child(2){border-right:0}.intel-grid>div:nth-child(-n+2){border-bottom:1px solid var(--border)}.intel-grid>div{padding:11px 13px}.bottomnav .navitem{font-size:10px;min-width:0;min-height:54px;padding:6px 2px}.intel-heading{padding:13px}.intel-heading h2{font-size:15px}.intel-foot{padding:10px 13px}.overview-layout{grid-template-columns:1fr}}
+@media(max-width:380px){.intel-link{font-size:11px}.bottomnav .navitem{font-size:9px}}
+
+
+
+
+
 .apex-lab{max-width:1050px;margin:0 auto;padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--bg-elev)}
 .apex-lab .intel-heading{padding:0 0 10px}.apex-lab .btn{width:auto;min-height:38px}
 .lab-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:14px 0}.lab-controls label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--text-dim)}
@@ -296,7 +277,7 @@ a:hover{text-decoration-color:var(--gold)}
 .lab-empty,.lab-pred,.lab-chart{border:1px solid var(--border);border-radius:10px;padding:14px;margin:10px 0;background:var(--bg)}
 .lab-chart-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-dim);margin-bottom:10px}
 .lab-chart canvas{width:100%;height:auto;display:block;border-radius:6px}.lab-pred p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5}.lab-pred small{color:var(--text-dim);font-family:monospace}
-@media(max-width:600px){.apex-lab{padding:12px;margin:8px}.apex-ai-chat header{flex-wrap:wrap}.apex-ai-chat header button{margin-left:0}.apex-chat-heading{flex:1}.apex-chat-tools{gap:5px}.lab-controls .btn{flex:1}.apex-chat-tools select{min-width:80px}}
+@media(max-width:600px){.apex-lab{padding:12px;margin:8px}.lab-controls .btn{flex:1}}
 
 .intel-market{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);border-top:1px solid var(--border)}
 .intel-market-main,.intel-candidates{padding:14px 17px;min-width:0}.intel-market-main{border-right:1px solid var(--border)}
@@ -327,10 +308,10 @@ body{background:var(--bg);font-size:13px;line-height:1.5;letter-spacing:0}
 .desk-offline{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:17px;border:1px solid var(--border);border-radius:10px;background:var(--bg-elev);margin-bottom:14px}.desk-offline h2{font-size:18px;margin:5px 0}.desk-offline p{font-size:12px;color:var(--text-dim);margin:0;max-width:430px}.desk-offline .btn,.desk-action{width:auto;min-height:36px;padding:8px 12px;font-size:12px;text-decoration:none;white-space:nowrap}
 .desk-trade-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}.desk-links{display:flex;gap:18px;flex-wrap:wrap;padding:10px 0;font-size:12px}.ledger-stats{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);border-radius:8px;margin-bottom:10px}.ledger-stats .desk-metric:last-child{border:0}
 .card,.summary-card,.balance-hero,.settings-details,.hist-item{border-radius:10px;box-shadow:none}.card{padding:16px;margin-bottom:12px}.card h3{font-size:15px}.settings-tabs{border-radius:9px;padding:4px;gap:3px;margin-bottom:18px}.settings-tab{border-radius:6px;min-height:38px;padding:9px 13px;font-size:12px}.settings-lead h2{font-size:19px}.settings-panel{max-width:1000px}.settings-section-intro{font-size:12px}.row{padding:9px 0;font-size:12px}.field label{font-size:12px}.field .hint{font-size:11px}.btn{border-radius:8px;min-height:40px;font-size:13px}
-.main[data-page="ai"],.main[data-page="lab"]{padding-top:15px}.apex-ai-chat{max-width:none;height:calc(100dvh - 90px);border-radius:10px}.apex-ai-chat header{padding:12px 16px}.apex-chat-thread{padding:24px max(16px,calc((100% - 760px)/2));gap:22px}.apex-chat-assistant{max-width:100%}.apex-chat-user{max-width:82%}.apex-chat-welcome{margin:auto 0}.apex-chat-tools{padding:8px 16px}.apex-chat-tools select{max-width:340px}.apex-lab{max-width:none;padding:18px;border-radius:10px}.lab-controls input[type="checkbox"]{width:16px;min-height:16px}.lab-controls input[type="number"]{width:90px;min-height:38px}.lab-controls select{min-height:38px}.lab-controls select[multiple]{min-height:70px}
+.main[data-page="lab"]{padding-top:15px}.apex-lab{max-width:none;padding:18px;border-radius:10px}.lab-controls input[type="checkbox"]{width:16px;min-height:16px}.lab-controls input[type="number"]{width:90px;min-height:38px}.lab-controls select{min-height:38px}.lab-controls select[multiple]{min-height:70px}
 .apex-login-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr);max-width:1000px;width:100%;align-items:center;border:1px solid var(--border);background:var(--bg-elev);border-radius:18px;overflow:hidden}.apex-login-intro{padding:50px 48px;background:#10171f;min-height:450px;display:flex;flex-direction:column;justify-content:center;border-right:1px solid var(--border)}.login-wordmark{display:flex;gap:10px;align-items:center;font-size:11px;letter-spacing:.1em;color:var(--gold-text);font-weight:650;margin-bottom:38px}.login-kicker{font-size:10px;letter-spacing:.12em;color:var(--text-dim)}.apex-login-intro h2{font-size:clamp(52px,7vw,84px);line-height:.97;letter-spacing:-.065em;margin:12px 0 20px;font-weight:640}.apex-login-intro p{font-size:14px;color:var(--text-dim);max-width:310px;line-height:1.6}.login-capabilities{display:grid;gap:9px;margin-top:28px;font-size:11px;color:var(--text-dim)}.login-capabilities span{padding-top:8px;border-top:1px solid var(--border)}.login-card{max-width:none;background:transparent;border:0;box-shadow:none;padding:32px}.login-card h1{font-size:24px;line-height:1.2}.login-label{display:block;color:var(--text-dim);font-size:12px;margin-bottom:6px}.login-card .license-input{text-align:left;letter-spacing:.03em}
 @media(max-width:1190px) and (min-width:900px){.desk-workspace{grid-template-columns:minmax(0,1fr) 270px}.main{padding:18px 16px 35px}.desk-account-strip{grid-template-columns:repeat(5,minmax(0,1fr))}.desk-metric-link{grid-column:1/-1;text-align:right;border-top:1px solid var(--border);padding:7px 12px}.desk-metric{padding:11px 10px}.sidebar{width:183px!important}}
-@media(max-width:899px){.topbar{padding:calc(7px + var(--safe-t)) 12px 7px}.topbar-inner{flex-wrap:wrap;gap:6px 9px}.topbar-brand{flex:1}.topbar-brand span{font-size:13px}.topbar-inner .pills{order:3;width:100%;gap:5px}.topbar-inner .pill{font-size:10px;padding:3px 7px}.shell-account{width:31px;height:31px}.main{padding:16px 12px calc(76px + var(--safe-b))}.desk-page-head{margin-bottom:13px}.desk-page-head .page-title,.desk-page-head .overview-title{font-size:24px}.desk-head-meta{text-align:left;font-size:11px}.desk-account-strip{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}.desk-account-strip .desk-metric{padding:10px 11px}.desk-account-strip .desk-metric:nth-child(3){border-right:0}.desk-account-strip .desk-metric:nth-child(-n+3){border-bottom:1px solid var(--border)}.desk-metric-link{padding:8px;font-size:11px}.desk-metric>strong{font-size:19px}.desk-workspace,.desk-trade-grid{grid-template-columns:1fr;gap:12px}.desk-secondary{gap:12px}.intel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.intel-grid>div{padding:10px 12px}.intel-candle-chart{aspect-ratio:620/190}.desk-offline{align-items:flex-start;flex-direction:column}.bottomnav{padding:4px 8px calc(4px + var(--safe-b));gap:4px}.bottomnav .navitem{flex:1;max-width:none;min-height:49px;font-size:10px;gap:3px}.bottomnav .navitem.active{border:0}.main[data-page="ai"]{padding:0 0 calc(62px + var(--safe-b))}.apex-ai-chat{height:calc(100dvh - 147px - var(--safe-t) - var(--safe-b));border:0;border-radius:0}.main[data-page="lab"]{padding:12px 10px calc(76px + var(--safe-b))}.apex-lab{margin:0;padding:12px}.apex-chat-thread{padding:16px 12px}.apex-chat-tools{padding:7px 12px}.desk-execution .overview-trading .state-desc{max-width:none}}
+@media(max-width:899px){.topbar{padding:calc(7px + var(--safe-t)) 12px 7px}.topbar-inner{flex-wrap:wrap;gap:6px 9px}.topbar-brand{flex:1}.topbar-brand span{font-size:13px}.topbar-inner .pills{order:3;width:100%;gap:5px}.topbar-inner .pill{font-size:10px;padding:3px 7px}.shell-account{width:31px;height:31px}.main{padding:16px 12px calc(76px + var(--safe-b))}.desk-page-head{margin-bottom:13px}.desk-page-head .page-title,.desk-page-head .overview-title{font-size:24px}.desk-head-meta{text-align:left;font-size:11px}.desk-account-strip{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}.desk-account-strip .desk-metric{padding:10px 11px}.desk-account-strip .desk-metric:nth-child(3){border-right:0}.desk-account-strip .desk-metric:nth-child(-n+3){border-bottom:1px solid var(--border)}.desk-metric-link{padding:8px;font-size:11px}.desk-metric>strong{font-size:19px}.desk-workspace,.desk-trade-grid{grid-template-columns:1fr;gap:12px}.desk-secondary{gap:12px}.intel-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.intel-grid>div{padding:10px 12px}.intel-candle-chart{aspect-ratio:620/190}.desk-offline{align-items:flex-start;flex-direction:column}.bottomnav{padding:4px 8px calc(4px + var(--safe-b));gap:4px}.bottomnav .navitem{flex:1;max-width:none;min-height:49px;font-size:10px;gap:3px}.bottomnav .navitem.active{border:0}.main[data-page="lab"]{padding:12px 10px calc(76px + var(--safe-b))}.apex-lab{margin:0;padding:12px}.desk-execution .overview-trading .state-desc{max-width:none}}
 @media(max-width:650px){#login{padding:15px}.apex-login-layout{grid-template-columns:1fr;max-width:430px}.apex-login-intro{min-height:0;padding:22px 25px;border-right:0;border-bottom:1px solid var(--border)}.login-wordmark{margin-bottom:15px}.apex-login-intro h2{font-size:43px;margin:8px 0 8px}.apex-login-intro h2 br{display:none}.apex-login-intro p{margin:5px 0 0;font-size:12px}.login-capabilities{display:none}.login-card{padding:24px}.login-card .brand{margin-bottom:15px}}
 
 /* Apex Studio — contrast, strong visual hierarchy, deliberate gold accents. */
@@ -347,7 +328,7 @@ body{background:radial-gradient(ellipse at 85% -20%,#172330 0%,transparent 48%),
 .setup-section-title{display:flex;justify-content:space-between;gap:10px;align-items:center}.setup-section-title>span:last-child{font-size:11px;color:var(--text-dim)}.intel-candidates article{padding:12px 0}.intel-thesis{background:#18232d}.intel-thesis strong{font-size:17px}.desk-panel{padding:16px}.desk-section-head h2{font-size:16px}
 .ai-workspace-card{display:grid;grid-template-columns:42px minmax(0,1fr);gap:12px;align-items:start;background:radial-gradient(ellipse at 0 0,#253a42,transparent 75%),#151d25}.ai-workspace-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid #52666b;border-radius:12px;font-size:26px;color:#e9d6aa;background:#26343a}.ai-workspace-card h2{font-size:16px;letter-spacing:-.03em;margin:4px 0}.ai-workspace-card p{font-size:12px;color:var(--text-dim);margin:0}.ai-workspace-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}.ai-workspace-actions a{font-size:11px;text-align:center;padding:9px 4px;border:1px solid #465665;border-radius:7px;text-decoration:none;background:#1c2833}
 .ai-model-duo{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:15px 0 12px}.ai-model-heading h3{font-size:20px!important;letter-spacing:-.035em;margin:4px 0!important}.ai-model-heading p{font-size:12px;color:var(--text-dim);margin:0}.ai-model-duo .btn{width:auto;font-size:12px}.ai-role-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}.ai-role{padding:15px;border:1px solid #465160;border-radius:12px;background:#101821;min-width:0}.ai-role:first-child{border-color:#655638;background:linear-gradient(140deg,#2b2920,#141b24)}.ai-role-tag{font-size:10px;letter-spacing:.1em;color:#d8bd88;display:block;margin-bottom:10px}.ai-role label{display:block;font-size:13px;font-weight:650;margin-bottom:7px}.ai-role input{font-size:13px;min-height:40px}.ai-role p{font-size:11px;color:var(--text-dim);margin:8px 0 0}.ai-check{display:flex!important;align-items:center;gap:8px;cursor:pointer;margin:7px 0 12px!important;font-size:13px!important}.ai-check input{width:16px;height:16px;min-height:16px;flex:none;accent-color:var(--gold)}
-.apex-chat-welcome h3{font-size:clamp(28px,4vw,44px);line-height:1.08}.apex-chat-welcome{padding:16px 0}.apex-chat-suggestion{border-radius:12px;background:#18212c;padding:13px 15px;margin-top:9px}.apex-chat-user{background:#283645;border:1px solid #354657}.apex-ai-mark{background:linear-gradient(140deg,#3d3a31,#223442);color:#f5d9a9}.apex-ai-chat header{background:#171f29}.apex-chat-compose textarea{border-radius:13px}.apex-chat-compose .btn-primary{background:linear-gradient(135deg,#f1d5a3,#d5ae70)}
+
 @media(max-width:899px){.desk-page-head .overview-title{font-size:27px}.desk-account-strip.apex-portfolio{grid-template-columns:1fr}.portfolio-hero{border-right:0;border-bottom:1px solid #474333;padding:15px 17px}.portfolio-hero>strong{font-size:36px;margin:6px 0 9px}.portfolio-metrics .desk-metric{padding:10px 15px}.portfolio-metrics .desk-metric>strong{font-size:21px}.desk-head-meta{padding:5px 8px}.intel-market-top strong{font-size:31px}.intel-market-main{padding:13px}.intel-candle-chart{aspect-ratio:620/242}.intel-heading h2{font-size:18px}.intel-empty{min-height:125px}.ai-role-grid{grid-template-columns:1fr}.ai-workspace-card{grid-template-columns:40px minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){.navitem,.ai-workspace-actions a,.btn{transition:background .18s,border-color .18s,box-shadow .18s}.ai-workspace-actions a:hover{border-color:#d8bc8a;background:#2a3541}}
 
@@ -357,3 +338,219 @@ body{background:radial-gradient(ellipse at 85% -20%,#172330 0%,transparent 48%),
 .ai-model-cost{font-size:18px;font-weight:750;color:#e2c384;margin-top:5px;overflow-wrap:anywhere}.ai-model-cost small{font-size:10px;font-weight:400;display:block}.ai-model-rate{font-size:11px;line-height:1.5;color:var(--text-dim);overflow-wrap:anywhere}.ai-model-price-note{line-height:1.6;margin-top:-5px;margin-bottom:15px}
 
 .ai-test-results{display:grid;gap:7px;margin-top:12px}.ai-test-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;border:1px solid var(--border);border-radius:9px;padding:11px;font-size:12px}.ai-test-row strong{overflow-wrap:anywhere}.ai-test-row small{grid-column:1/-1;color:var(--text-dim);overflow-wrap:anywhere}.test-ok{color:#62c69a}.test-fail{color:#f3a39f}.apex-market-state{flex:none;padding:7px 14px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)}
+
+/* Apex AI conversation workspace */
+body:has(.main[data-page="ai"] .apex-ai-chat){overflow:hidden}
+.layout:has(.apex-ai-chat){min-height:0}
+.main[data-page="ai"]:has(.apex-ai-chat){padding:0}
+.apex-ai-chat{
+  --apex-conversation-width:760px;
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  width:100%;
+  height:var(--apex-chat-height,calc(100dvh - 57px));
+  min-width:0;
+  overflow:hidden;
+  background:var(--bg);
+}
+.apex-chat-header{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-height:62px;
+  padding:8px clamp(16px,3vw,34px);
+  border-bottom:1px solid var(--border-soft);
+  background:#10161e;
+}
+.apex-ai-mark{
+  display:grid;
+  place-items:center;
+  flex:0 0 30px;
+  height:30px;
+  color:#efd6a3;
+  background:#27241e;
+  border:1px solid #5a4e36;
+  border-radius:7px;
+  font:21px/1 Georgia,serif;
+}
+.apex-chat-heading{min-width:0;flex:1}
+.apex-chat-heading h2{margin:0;font-size:16px;line-height:1.15;letter-spacing:-.025em;font-weight:660}
+.apex-chat-heading .apex-market-state{
+  margin:4px 0 0;
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--text-dim);
+  font-size:11px;
+  line-height:1.2;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+.apex-market-state span{
+  display:inline-block;
+  width:6px;
+  height:6px;
+  margin-right:6px;
+  border-radius:50%;
+  vertical-align:1px;
+  background:#8993a2;
+}
+.apex-market-state[data-feed="fresh"] span{background:#6fb894}
+.apex-market-state[data-feed="historical"] span{background:#d2a969}
+.apex-chat-actions{display:flex;gap:6px;flex:none}
+.apex-chat-tool,.apex-chat-prompts button,.apex-copy{
+  display:inline-flex;
+  min-height:36px;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  color:var(--text-dim);
+  background:none;
+  border:1px solid transparent;
+  border-radius:7px;
+  padding:7px 9px;
+  font:inherit;
+  white-space:nowrap;
+}
+.apex-chat-tool:hover:enabled,.apex-chat-prompts button:hover,.apex-copy:hover{background:var(--bg-elev-2);color:var(--text)}
+.apex-chat-tool:focus-visible,.apex-chat-prompts button:focus-visible,.apex-copy:focus-visible,.apex-history-item:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.apex-chat-tool:disabled{opacity:.44;cursor:default}
+.apex-chat-window{position:relative;min-height:0}
+.apex-chat-thread{height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.apex-chat-messages{
+  display:flex;
+  flex-direction:column;
+  gap:23px;
+  min-height:100%;
+  width:min(100%,var(--apex-conversation-width));
+  margin:auto;
+  padding:24px 24px 26px;
+}
+.apex-chat-assistant,.apex-chat-user{font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.apex-chat-assistant{align-self:flex-start;max-width:100%}
+.apex-chat-user{
+  align-self:flex-end;
+  max-width:84%;
+  padding:9px 13px;
+  border:1px solid #303d4a;
+  border-radius:10px 10px 3px 10px;
+  background:#1c2733;
+}
+.apex-chat-pending,.apex-chat-source{color:var(--text-dim)}
+.apex-chat-source{display:block;font-size:11px;line-height:1.5}
+.apex-chat-message-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.apex-copy{font-size:11px;min-height:29px;padding:4px 7px}
+.apex-chat-chart{display:block;max-width:100%;max-height:235px;object-fit:contain;border-radius:6px;margin-bottom:8px}
+.apex-chat-welcome{margin:auto 0 0;padding:0 0 6px}
+.apex-chat-welcome p{margin:0 0 9px;color:var(--text-dim);font-size:14px}
+.apex-chat-prompts{display:flex;flex-wrap:wrap;gap:3px 7px}
+.apex-chat-prompts button{min-height:33px;justify-content:flex-start;border-color:var(--border-soft);font-size:12px}
+#apex-chat-latest{
+  position:absolute;
+  left:50%;
+  bottom:8px;
+  translate:-50%;
+  min-width:37px;
+  border-color:var(--border);
+  border-radius:50%;
+  background:var(--bg-elev);
+}
+.apex-ai-chat [hidden]{display:none!important}
+#apex-chat-form{border-top:1px solid var(--border-soft);background:#10161e}
+.apex-chat-form-inner{width:min(100%,var(--apex-conversation-width));margin:auto;padding:9px 24px 11px}
+.apex-chat-note,#apex-chat-status{margin:0;color:var(--text-dim);font-size:12px}
+.apex-chat-note{margin:0 0 6px}
+#apex-chat-status:not(:empty){margin-top:6px}
+.apex-chat-compose{
+  display:flex;
+  align-items:flex-end;
+  gap:5px;
+  padding:4px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:#151e28;
+}
+.apex-chat-compose:focus-within{border-color:#a58d61}
+.apex-chat-compose textarea{
+  display:block;
+  flex:1;
+  min-width:0;
+  min-height:38px;
+  max-height:120px;
+  padding:7px 3px;
+  resize:none;
+  border:0;
+  outline:0;
+  background:transparent;
+  color:var(--text);
+  font:16px/1.45 system-ui,sans-serif;
+}
+.apex-chat-compose .apex-chat-tool{width:38px;height:38px;min-height:38px;padding:0;flex:none}
+#apex-chat-send:enabled{background:var(--gold);color:#19150d}
+#apex-chat-send:enabled:hover{background:#f2d7a5}
+.apex-chat-file{display:flex;align-items:center;gap:8px;min-width:0;margin-bottom:6px;color:var(--text-dim);font-size:12px}
+.apex-chat-file img{width:38px;height:38px;object-fit:cover;border-radius:6px;border:1px solid var(--border)}
+.apex-chat-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apex-chat-file button{margin-right:auto}
+.apex-chat-assistant:has(.apex-trade-levels){width:100%}
+.apex-trade-levels{
+  --level-tone:#7fc9a7;
+  margin:8px 0;
+  padding:7px 0 0 11px;
+  border-left:2px solid var(--level-tone);
+  white-space:normal;
+}
+.apex-trade-levels[data-side="sell"]{--level-tone:#ed969b}
+.apex-trade-levels h3{margin:0 0 5px;color:var(--level-tone);font-size:14px;font-weight:650}
+.apex-trade-levels dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(104px,100%),1fr));column-gap:13px;row-gap:4px;margin:0}
+.apex-trade-levels dl>div{padding:4px 8px 4px 0;border-top:1px solid var(--border-soft)}
+.apex-trade-levels dt{color:var(--text-dim);font-size:11px}
+.apex-trade-levels dd{margin:0;font-variant-numeric:tabular-nums;font-weight:620}
+.apex-chat-history{
+  position:fixed;
+  inset:0 0 0 auto;
+  width:min(356px,92vw);
+  height:100dvh;
+  max-height:none;
+  max-width:none;
+  margin:0;
+  padding:0;
+  border:0;
+  border-left:1px solid var(--border);
+  background:#111820;
+  color:var(--text);
+}
+.apex-chat-history[open]{display:flex;flex-direction:column}
+.apex-chat-history::backdrop{background:#080b10b8}
+.apex-history-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 15px;border-bottom:1px solid var(--border-soft)}
+.apex-history-header h3{margin:0;font-size:15px}
+#apex-history-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:7px 9px}
+#apex-history-list p,#apex-history-status{margin:0;padding:9px 12px;color:var(--text-dim);font-size:12px}
+#apex-history-status:empty{display:none}
+.apex-history-item{
+  display:flex;width:100%;align-items:center;justify-content:space-between;gap:9px;
+  padding:11px 8px;
+  background:none;border:1px solid transparent;border-radius:7px;text-align:left;color:var(--text);
+}
+.apex-history-item:hover,.apex-history-item[aria-current]{background:var(--bg-elev-2);border-color:var(--border)}
+.apex-history-item strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-weight:550}
+.apex-history-item time{flex:none;color:var(--text-dim);font-size:11px}
+.apex-history-actions,#apex-chat-rename-form{border-top:1px solid var(--border-soft);padding:8px 12px}
+.apex-history-actions{display:flex;gap:8px}
+#apex-chat-delete{color:#ed969b}
+#apex-chat-rename-form label{display:block;color:var(--text-dim);margin-bottom:5px}
+#apex-chat-rename-form input{padding:5px 8px;font-size:16px}
+@media(max-width:899px){
+  .apex-ai-chat{height:var(--apex-chat-height,calc(100dvh - 142px - var(--safe-t) - var(--safe-b)))}
+  .apex-chat-header{gap:8px;min-height:54px;padding:5px 12px}
+  .apex-chat-heading .apex-market-state{font-size:10px}
+  .apex-chat-actions{gap:1px}
+  .apex-chat-actions .apex-chat-tool{width:40px;min-height:40px;padding:0}
+  .apex-chat-actions .apex-chat-tool span{display:none}
+  .apex-chat-messages{padding:15px 14px 17px;gap:17px}
+  .apex-chat-form-inner{padding:6px 10px 7px}
+  .apex-chat-compose .apex-chat-tool{width:43px;height:43px;min-height:43px}
+  .apex-chat-compose textarea{min-height:43px}
+  body.apex-chat-keyboard .bottomnav{display:none!important}
+}

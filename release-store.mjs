@@ -13,10 +13,13 @@ function fail(message, httpStatus = 400) {
  * Compiled releases live in DATA_DIR, never inside the deployed source checkout.
  * A new source version is NOT advertised until its matching EX5 is published.
  */
-export function createReleaseStore({ dataDir, expectedVersion }) {
-  const directory = path.join(dataDir, 'bot-releases');
-  const manifestPath = path.join(directory, 'latest.json');
+export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = false }) {
   const version = String(expectedVersion);
+  const directory = path.join(dataDir, 'bot-releases', nativeRelease ? 'apex-v4' : '');
+  const manifestPath = path.join(directory, 'latest.json');
+  const publicFilename = nativeRelease?.filename ?? `XauCloud-Apex-v${version}.ex5`;
+  if (!/^[a-zA-Z0-9._-]+\.ex5$/.test(publicFilename)) throw new Error('invalid_release_filename');
+  const storedFilename = sha256 => `${publicFilename.slice(0, -4)}-${sha256}.ex5`;
 
   async function readManifest() {
     let record;
@@ -26,7 +29,7 @@ export function createReleaseStore({ dataDir, expectedVersion }) {
       throw fail('release_manifest_unavailable', 503);
     }
     if (!record || record.version !== version || !/^[a-f0-9]{64}$/.test(record.sha256 || '') ||
-        record.file !== `XauCloud-Apex-v${version}-${record.sha256}.ex5`) return null;
+        record.file !== storedFilename(record.sha256)) return null;
     try { await fs.access(path.join(directory, record.file)); }
     catch { return null; }
     return record;
@@ -36,10 +39,10 @@ export function createReleaseStore({ dataDir, expectedVersion }) {
     const record = await readManifest();
     return record ? {
       available: true, version: record.version,
-      filename: `XauCloud-Apex-v${version}.ex5`, sha256: record.sha256,
+      filename: publicFilename, sha256: record.sha256,
       sizeBytes: record.sizeBytes, publishedAt: record.publishedAt,
       downloadUrl: '/api/session/bot/download'
-    } : { available: false, version, reason: 'compiled_release_not_published' };
+    } : { available: false, version, ...(nativeRelease ? {filename: publicFilename} : {}), reason: 'compiled_release_not_published' };
   }
 
   async function publish({ version: incoming, fileBase64, confirmed }) {
@@ -58,7 +61,7 @@ export function createReleaseStore({ dataDir, expectedVersion }) {
       throw fail('source_file_is_not_compiled_ex5');
 
     const sha256 = crypto.createHash('sha256').update(file).digest('hex');
-    const name = `XauCloud-Apex-v${version}-${sha256}.ex5`;
+    const name = storedFilename(sha256);
     const record = { version, sha256, file: name, sizeBytes: file.length,
       publishedAt: new Date().toISOString() };
 
@@ -85,7 +88,7 @@ export function createReleaseStore({ dataDir, expectedVersion }) {
     if (data.length !== record.sizeBytes ||
         crypto.createHash('sha256').update(data).digest('hex') !== record.sha256)
       throw fail('compiled_release_integrity_failed', 503);
-    return { filename: `XauCloud-Apex-v${version}.ex5`, data, record };
+    return { filename: publicFilename, data, record };
   }
 
   return { status, publish, binary };

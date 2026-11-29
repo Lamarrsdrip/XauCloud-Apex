@@ -67,6 +67,9 @@ export function nativeBasketStatus(input,now,armed){
   preferredVolume:preferred,lastFillVolume:last,freeMargin:optionalFinite(input.freeMargin),equity:optionalFinite(input.equity),balance:optionalFinite(input.balance),floatingPL:optionalFinite(input.floatingPL),basketLots:optionalFinite(input.basketLots),broker:typeof input.broker==='string'?input.broker.slice(0,100):null,
   orderGapMs:Number.isSafeInteger(input.orderGapMs)&&input.orderGapMs>0?input.orderGapMs:null,
   strategy:NATIVE_STRATEGIES.includes(input.strategy)?input.strategy:null,
+  environment:NATIVE_ACCOUNT_MODES.includes(input.environment)?input.environment:null,
+  currency:typeof input.currency==='string'&&/^[A-Z][A-Za-z0-9]{2,11}$/.test(input.currency)?input.currency:null,
+  leverage:Number.isSafeInteger(input.leverage)&&input.leverage>0?input.leverage:null,
   quote:input.quote&&Number.isFinite(input.quote.bid)&&Number.isFinite(input.quote.ask)&&input.quote.bid>0&&input.quote.ask>=input.quote.bid&&Number.isSafeInteger(input.quote.atMs)&&input.quote.atMs<=now+2000&&now-input.quote.atMs<=3000?{bid:input.quote.bid,ask:input.quote.ask,atMs:input.quote.atMs}:null,
   entrySource:typeof input.entrySource==='string'?input.entrySource.slice(0,100):null,
   diagnostic:typeof input.diagnostic==='string'?input.diagnostic.slice(0,200):null,
@@ -76,7 +79,8 @@ export function nativeBasketStatus(input,now,armed){
 }
 
 export const NATIVE_STRATEGIES=Object.freeze(['OUTLOOK','BOTH','PULLBACK','OFF']);
-export function nativeStrategy(value,fallback='BOTH'){return NATIVE_STRATEGIES.includes(value)?value:fallback;}
+export const NATIVE_ACCOUNT_MODES=Object.freeze(['REAL','DEMO']);
+export function nativeStrategy(value,fallback='PULLBACK'){return NATIVE_STRATEGIES.includes(value)?value:fallback;}
 export function nativeStrategyWire({armed,strategy,plan,signal}){
  if(!NATIVE_STRATEGIES.includes(strategy))throw Error('INVALID_NATIVE_STRATEGY');
  if(!armed)return 'NONE|NOT_ARMED|'+strategy;

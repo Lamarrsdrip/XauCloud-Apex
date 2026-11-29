@@ -2,6 +2,11 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pin="fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c"
+mode="${1:-}"
+if [[ $# -gt 1 || ( -n "$mode" && "$mode" != "--production" ) ]]; then
+  printf '%s\n' 'Usage: bash scripts/build-apex4-native-pullback-mac.sh [--production]' >&2
+  exit 1
+fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/apex-native.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/pinned/lease"
@@ -20,6 +25,22 @@ fi
 for name in XauCloud.mq5 lease/XauCloudLeaseClient.mqh lease/XauCloudLeaseCrypto.mqh lease/XauCloudLeaseSha256.mqh; do
   git -C "$source_repo" show "$pin:backend/ea_code/$name" > "$work/pinned/$name"
 done
+if [[ "$mode" == "--production" ]]; then
+  node "$root/scripts/build-apex-v4-production.mjs" "$work/pinned" "$work/generated"
+  APEX_COMPILE_OUTPUT_DIR="$work/compiled" APEX_COMPILE_SOURCE="$work/generated/Apex-V4.mq5" \
+    bash "$root/scripts/compile-apex4-mac.sh"
+  dest="${APEX_COMPILE_OUTPUT_DIR:-$HOME/Downloads}"
+  mkdir -p "$dest/Apex-V4-Source/lease"
+  cp "$work/generated/"*.mq5 "$work/generated/"*.mqh "$work/generated/Apex-V4.source.json" "$dest/Apex-V4-Source/"
+  cp "$work/generated/lease/"*.mqh "$dest/Apex-V4-Source/lease/"
+  cp "$work/compiled/Apex-V4.ex5" "$work/compiled/Apex-V4.compile.log" "$dest/"
+  (
+    cd "$dest"
+    shasum -a 256 Apex-V4.ex5 Apex-V4.compile.log Apex-V4-Source/Apex-V4.source.json > Apex-V4.sha256
+  )
+  printf 'Apex V4 compiled in %s\nSource and includes: %s\n' "$dest" "$dest/Apex-V4-Source"
+  exit 0
+fi
 node "$root/scripts/build-apex4-native-basket.mjs" "$work/pinned" "$work/generated"
 # Preserve the editable source and its includes before the temporary build is removed.
 dest="${APEX_COMPILE_OUTPUT_DIR:-$HOME/Downloads}"

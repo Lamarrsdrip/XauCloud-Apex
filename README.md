@@ -1,12 +1,29 @@
-# XauCloud Apex v3.8.8 — UnlimitedFromL3 + Rejection Quality
+# Apex V4
+
+The official build produces `Apex-V4.ex5` from the owner-tested Native Basket
+source at `a1faba9` and the pinned XauCloud engine. The generator checks the
+exact tester source and includes before applying the production account and
+broker adapter.
+
+On Mac, run from this checkout:
+
+```bash
+bash scripts/build-apex-v4-mac.sh
+```
+
+The EX5, MetaEditor log, checksums, and editable source package are saved to
+Downloads. See the [Hostinger and license setup guide](docs/APEX_BOT_DISTRIBUTION.md#apex-v4-on-hostinger).
+
+## Legacy EA reference
 
 **Apex 4 research:** [Open the pullback lessons, trade ledger and test evidence](research/evidence/apex4-pullback-education).
 
-**Main bot:** `ea/XauCloud-Apex.mq5`  
+**Legacy EA:** `ea/XauCloud-Apex.mq5`
+
 **Identity:** `XauCloud-Apex_v3.8.8-UnlimitedFromL3`  
 **MT5 property:** `#property version "3.880"`
 
-The active strategy is the original v3.8.8 confirmation-is-entry family:
+The legacy reference uses the original v3.8.8 confirmation-is-entry family:
 `impulse -> sweep -> rejection -> micro BOS -> Start(s)`.
 
 The only replay-backed strategy patch is:

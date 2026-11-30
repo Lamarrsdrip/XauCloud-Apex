@@ -563,11 +563,22 @@ function nativeBasketCard(c){
  +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
  +'</section>';
 }
+const nativePullbackDiagnostics={
+ WAITING_M10:'Waiting for fresh M10 evidence',MARKET_DATA_UNAVAILABLE:'Waiting for broker market data',
+ CONFLICTING_PULLBACKS:'Buy and sell evidence conflict',EPISODE_ALREADY_EXECUTED:'This pullback already executed',
+ PULLBACK_DISABLED:'Pullback execution is disabled',DASHBOARD_STOPPED:'Auto trading is paused in the dashboard',
+ AUTHORIZATION_UNAVAILABLE:'Waiting for Apex authorization',TERMINAL_TRADE_DISABLED:'Trading is disabled in MT5',
+ EXISTING_EXPOSURE:'Existing exposure blocks a new pullback basket',INVALID_VOLUME:'Broker volume requirements prevented entry',
+ TARGET_PASSED:'The quote passed the basket target before entry',STATE_SAVE_FAILED:'MT5 could not save basket state',
+ BROKER_REJECTED:'The broker rejected the pullback entry',BROKER_MARGIN_OR_VOLUME:'Broker margin or volume rules prevented entry',
+ ENTRY_UNCERTAIN:'MT5 has not confirmed the pullback order',ENTRY_FILLED:'Pullback entry filled'
+};
 function nativeMarketCard(c){
- var b=c.basket||{},q=b.quote,live=c.fresh&&q&&Date.now()-q.atMs<=10000;
+ var b=c.basket||{},q=b.quote,live=c.fresh&&q&&Date.now()-q.atMs<=10000,pullback=c.fresh&&nativePullbackDiagnostics[b.pullbackDiagnostic];
  return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Gold · XAUUSD</h2><a class="apx-action" href="#ai">Ask AI ↗</a></div>'
  +'<div class="apx-quote"><strong>'+esc(live?nativePrice(q.bid):'—')+'</strong><span class="apx-kicker">'+(live?'Broker bid':'Awaiting quote')+'</span></div>'
  +'<div class="apx-evidence"><div><small class="apx-kicker">BUY evidence</small><strong class="apx-buy">'+esc(b.buyScore??'—')+'</strong></div><div><small class="apx-kicker">SELL evidence</small><strong class="apx-sell">'+esc(b.sellScore??'—')+'</strong></div></div>'
+ +(pullback?'<div class="apx-line"><strong>Pullbacks</strong><span class="apx-status">'+esc(pullback)+'</span></div>':'')
  +'<details style="margin-top:9px"><summary>Market analysis</summary><p class="apx-muted">'+esc(b.diagnostic||'Waiting for market data. Evidence scores are not win probabilities.')+'</p></details>'
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>'+'XauCloud · STRONG signals only'+'</p></div><span class="apx-status">'+esc(nativePublicOutlookLabel(c.outlookKnowledge))+'</span></div></section>';
 }
@@ -589,6 +600,7 @@ function nativeSetup(me,showDownload){
    : '<span class="apx-muted">Download pending publication</span>';
  return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip">'+esc(c.fresh?'Connected':'Offline')+'</span></div>'
  +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong>'+esc(lic.account||'Not connected')+'</strong></div>'
+ +(c.fresh&&c.basket?.eaVersion?'<div class="apx-line"><span class="apx-kicker">Connected Apex version</span><strong>'+esc(c.basket.eaVersion)+'</strong></div>':'')
  +(showDownload?'<div class="apx-line"><strong>Apex V4</strong>'+download+'</div>':'')
  +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Attach Apex V4 to your broker’s Gold chart. Paste the key above into <strong>License key</strong>, turn on <strong>Enable Apex execution</strong> and enable Algo Trading.</li><li>On Overview, use Auto trading and the independent strategy switches. MT5 confirms when settings are applied.</li></ol></details>'
  +'<details><summary>Switch license</summary><div class="field"><label for="f-change-license">New license key</label><input id="f-change-license" autocomplete="off" spellcheck="false" placeholder="APEX-…"></div><div id="change-license-err" class="err-box" role="alert"></div><button class="apx-action" id="change-license-btn">Switch license</button></details></section>';

@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import { NATIVE } from '../scripts/build-apex4-native-basket.mjs';
 import { adaptVerifiedBaseline, baseline } from '../scripts/build-apex-v4-production.mjs';
 
+const adapter = () => readFile(new URL('../scripts/build-apex-v4-production.mjs', import.meta.url), 'utf8');
+
 test('the native basket inputs kept in this repository match the selected build', async () => {
   for (const name of ['Apex4-NativeBasket-Tester.mqh', 'Apex4-M10-Observer-Safety.mqh']) {
     const source = await readFile(new URL(`../ea/${name}`, import.meta.url));
@@ -33,11 +35,33 @@ test('production adapter defaults to execution enabled, preserves remote arm and
 });
 
 
-test('production control adapter refreshes during baskets and rejects stale authorization before entries',async()=>{
- const source=await readFile(new URL('../scripts/build-apex-v4-production.mjs',import.meta.url),'utf8');
- assert.ok(source.includes('ulong interval=1000;'));
- assert.ok(source.includes('GetTickCount64()-apexLastControlAck<=2500'));
- assert.ok(source.includes('apexDemoArmed=false;apexLastControlAck=0;'));
- assert.ok(source.includes('Exit checks above take priority; refresh controls before new orders.'));
- assert.ok(source.includes('Authorization may expire during broker OrderCheck.'));
+test('production authorization survives temporary failures within its lease and explicit stop clears it', async () => {
+  const source = await adapter();
+  assert.match(source, /APEX_CONTROL_TTL_MS=15000/);
+  assert.match(source, /apexLastControlAck>0&&GetTickCount64\(\)-apexLastControlAck<=APEX_CONTROL_TTL_MS/);
+  assert.match(source, /apexLastControlAck=GetTickCount64\(\);/);
+  assert.match(source, /status==401\|\|status==403\|\|line=="NONE\|CANDIDATE_DISABLED"\|\|line=="NONE\|NOT_ARMED"[\s\S]*?apexDemoArmed=false;apexLastControlAck=0;return;\n   \}[\s\S]*?if\(status!=200\)return;/);
+  assert.match(source, /if\(!ApexAcknowledgeControl\(false,parts\[2\]\)\)/);
+  assert.match(source, /if\(volume<=0\).*?\n   if\(!ApexBasketCanStart\(\)\)/);
+});
+
+test('production keeps local pullbacks independent of polling and checks the mode after scoring', async () => {
+  const source = await adapter();
+  assert.match(source, /\x60   ApexBasketReplayTick\(\);\n   if\(apexBasketSide!=0\) return;\n   ApexBasketConsiderNative\(\);\x60/);
+  assert.ok(source.includes('if(!ApexBasketAllowed()||apexBasketSide!=0)return;'));
+  assert.ok(source.includes('string block=ApexPullbackAuthorizationBlock();'));
+  assert.match(source, /apexStrategy==APEX_PULLBACK_ONLY\|\|apexStrategy==APEX_OUTLOOK_AND_PULLBACK/);
+  assert.ok(source.includes('if(!ApexPullbacksOn())return "PULLBACK_DISABLED";'));
+  assert.match(source, /"NATIVE_XAUCLOUD_PULLBACK:"\+chosen\.stage,chosen\.episode/);
+  assert.ok(source.includes('pullbackDiagnostic'));
+});
+
+test('production polls Outlook in BOTH or OUTLOOK with a fresh control grant and executes canonical plans', async () => {
+  const source = await adapter();
+  assert.match(source, /controlOnly=nextControl\|\|!ApexControlFresh\(\)\|\|!apexDemoArmed\|\|!ApexOutlookOn\(\)/);
+  assert.ok(source.includes('if(controlOnly)endpoint+="?control=1";'));
+  assert.match(source, /parts\[7\]!=ApexStrategyName\(\)\|\|!ApexBasketCanStart\(\)\|\|!ApexOutlookOn\(\)/);
+  assert.match(source, /at<=apexLastOutlookAt\|\|at>utc\|\|utc>=expires\|\|utc-at>60/);
+  assert.ok(source.includes('ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"+parts[1]);'));
+  assert.match(source, /const eaVersion = '4\.114';/);
 });

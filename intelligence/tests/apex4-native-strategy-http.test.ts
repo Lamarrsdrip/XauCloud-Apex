@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 
 test('native strategy is license scoped, persisted and acknowledged by terminal wire',async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'apex-native-mode-'));
@@ -83,4 +84,51 @@ test('native strategy is license scoped, persisted and acknowledged by terminal 
  assert.equal(download.status,200);
  assert.equal(download.headers.get('content-disposition'),'attachment; filename="Apex-V4.ex5"');
  assert.deepEqual(Buffer.from(await download.arrayBuffer()),artifact);
+});
+
+test('native control validates the license and updates terminal status independently of Outlook',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'apex-native-control-'));
+ const license='APEX-000000-001000-000000',account='123456';
+ let outlookCalls=0;
+ const bridge=http.createServer((req,res)=>{
+  if(req.url!=='/api/cloud/apex/bridge/strong-outlook'){res.writeHead(404).end();return;}
+  outlookCalls++;
+  const at=Date.now();
+  res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',
+    signal:{id:'XC-STRONG',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673,publishedAt:at-1000,expiresAt:at+59000}}));
+ });
+ await new Promise<void>(resolve=>bridge.listen(0,'127.0.0.1',resolve));
+ const bridgeAddress=bridge.address();
+ process.env.DATA_DIR=dir;process.env.APEX4_NATIVE_BASKET='1';process.env.NODE_ENV='test';
+ process.env.APEX_BRIDGE_SECRET='integration-secret';
+ process.env.XAUCLOUD_BASE_URL='http://127.0.0.1:'+(typeof bridgeAddress==='object'?bridgeAddress?.port:0);
+ await fs.writeFile(path.join(dir,'licenses.json'),JSON.stringify({[license]:{status:'ACTIVE',account}}));
+ await fs.writeFile(path.join(dir,'license-configs.json'),JSON.stringify({[license]:{armed:true}}));
+ const {server}=await import('../../server.mjs?native-control');
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{
+  await Promise.all([server,bridge].map(s=>new Promise<void>(resolve=>s.close(()=>resolve()))));
+  await fs.rm(dir,{recursive:true,force:true});
+ });
+ const address=server.address();const base='http://127.0.0.1:'+(typeof address==='object'?address?.port:0);
+ const terminal='/api/apex/v4/native-outlook',control=terminal+'?control=1';
+ const post=(route:string,payload:unknown,cookie='')=>fetch(base+route,{method:'POST',headers:{'content-type':'application/json',cookie},body:JSON.stringify(payload)});
+ const snapshot={license,account,environment:'DEMO',basketActive:false,side:0,anchor:0,target:0,positions:0,orders:0,
+  strategy:'BOTH',terminalArmed:true,controlFresh:true,remoteArmed:true,eaVersion:'4.114',pullbackDiagnostic:'WAITING_M10'};
+ const ack=await post(control,snapshot);
+ assert.equal(ack.status,200);assert.equal(ack.headers.get('x-apex-control'),'1');
+ assert.equal(await ack.text(),'NONE|ARMED_NO_PLAN|BOTH');
+ assert.equal((await post(control,{...snapshot,account:'wrong'})).status,403);
+ assert.equal(outlookCalls,0);
+ assert.match(await (await post(terminal,snapshot)).text(),/^NATIVE\|XC-STRONG\|SELL\|3673\|3668\|/);
+ assert.equal(outlookCalls,1);
+ const login=await post('/api/auth/login',{license});
+ const cookie=login.headers.get('set-cookie')?.split(';')[0]??'';
+ const me=await (await fetch(base+'/api/auth/me',{headers:{cookie}})).json();
+ assert.equal(me.candidate.basket.eaVersion,'4.114');
+ assert.equal(me.candidate.basket.pullbackDiagnostic,'WAITING_M10');
+ assert.equal((await post('/api/session/config',{armed:false},cookie)).status,200);
+ const callsBeforeStop=outlookCalls;
+ assert.equal(await (await post(control,snapshot)).text(),'NONE|NOT_ARMED|BOTH');
+ assert.equal(outlookCalls,callsBeforeStop);
 });

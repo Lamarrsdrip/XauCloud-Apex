@@ -74,6 +74,8 @@ export function nativeBasketStatus(input,now,armed){
   quote:input.quote&&Number.isFinite(input.quote.bid)&&Number.isFinite(input.quote.ask)&&input.quote.bid>0&&input.quote.ask>=input.quote.bid&&Number.isSafeInteger(input.quote.atMs)&&input.quote.atMs<=now+2000&&now-input.quote.atMs<=3000?{bid:input.quote.bid,ask:input.quote.ask,atMs:input.quote.atMs}:null,
   entrySource:typeof input.entrySource==='string'?input.entrySource.slice(0,100):null,
   diagnostic:typeof input.diagnostic==='string'?input.diagnostic.slice(0,200):null,
+  pullbackDiagnostic:typeof input.pullbackDiagnostic==='string'&&/^[A-Z][A-Z0-9_]{0,39}$/.test(input.pullbackDiagnostic)?input.pullbackDiagnostic:null,
+  eaVersion:typeof input.eaVersion==='string'&&/^\d{1,3}\.\d{1,4}$/.test(input.eaVersion)?input.eaVersion:null,
   buyScore:Number.isSafeInteger(input.buyScore)&&input.buyScore>=0&&input.buyScore<=30?input.buyScore:null,
   sellScore:Number.isSafeInteger(input.sellScore)&&input.sellScore>=0&&input.sellScore<=30?input.sellScore:null,
   anchor:input.basketActive?input.anchor:null,target:input.basketActive?input.target:null,positions:input.positions,orders:input.orders,stopLoss:null};

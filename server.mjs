@@ -1363,7 +1363,9 @@ const server=http.createServer(async(req,res)=>{
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
     // Pullbacks remain local; no independent Outlook regrading.
     if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-outlook'){
+      const controlOnly=u.searchParams.get('control')==='1';
       const send=(status,txt)=>{
+        if(controlOnly)res.setHeader('X-Apex-Control','1');
         res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});
         res.end(txt);
       };
@@ -1377,7 +1379,7 @@ const server=http.createServer(async(req,res)=>{
       if(!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS');
       const v=await validateEa(b.license,b.account,{claim:true});
       if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
-      if(!throttle('apex4-native-outlook:'+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
+      if(!throttle('apex4-native-'+(controlOnly?'control:':'outlook:')+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
       let strategy,positionAlert;
       const valid=await withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
@@ -1386,7 +1388,7 @@ const server=http.createServer(async(req,res)=>{
         strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
         const prev=current.nativeBasket;
         positionAlert=nativePositionAlert(prev,snapshot,{license:v.key,account:String(b.account)});
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled'].some(k=>prev[k]!==snapshot[k])){
+        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=String(b.account);await writeLicenses(all);
         }
@@ -1395,7 +1397,9 @@ const server=http.createServer(async(req,res)=>{
       if(!valid)return send(403,'NONE|NOT_BOUND');
       if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
       // Chat reads this sanitized terminal observation even when Outlook is off.
-      await apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
+      const chatObservation=apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
+      if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy}));
+      await chatObservation;
       if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy}));
       if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy}));
       try{

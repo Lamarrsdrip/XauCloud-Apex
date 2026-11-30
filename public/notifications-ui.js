@@ -1,6 +1,7 @@
 (function(){
   'use strict';
   var PREFS = [
+    ['strongOutlook','XauCloud STRONG Outlook','A fresh STRONG signal received from XauCloud.'],
     ['setupDetected','Potential setup','Apex starts checking a possible trade.'],
     ['tradeFired','New trade','Apex confirms the first trade was opened by your broker.'],
     ['newLayers','Additional position','Apex adds a position after confirming a valid entry.'],
@@ -67,7 +68,15 @@
     var sub=await getSub();
     if(sub){ await api('/api/notifications/unsubscribe',{method:'POST',body:{endpoint:sub.endpoint}}).catch(function(){}); await sub.unsubscribe().catch(function(){}); }
   }
+  async function renderInbox(){
+    var slot=document.getElementById('apex-notification-inbox');if(!slot||slot.dataset.ready==='1')return;
+    slot.dataset.ready='1';slot.innerHTML='<div class="apn-card"><div class="apn-title">Recent alerts</div><div class="apn-sub" role="status">Loading alerts…</div></div>';
+    try{var data=await api('/api/notifications/inbox');var items=data.items||[];slot.innerHTML='<div class="apn-card"><div class="apn-top"><div class="apn-title">Recent alerts</div><button type="button" class="apn-btn" data-inbox-refresh>Refresh</button></div>'+(items.length?items.map(function(x){return '<div class="apn-row"><div><div class="apn-lbl">'+esc(x.title)+'</div><div class="apn-hint" style="white-space:pre-line">'+esc(x.body)+'</div><div class="apn-hint">'+esc(new Date(x.at).toLocaleString())+'</div></div></div>';}).join(''):'<p class="apn-sub">No recorded alerts yet. New Apex activity will appear here.</p>')+'</div>';}
+    catch(e){slot.innerHTML='<div class="apn-card"><div class="apn-title">Recent alerts</div><p class="apn-sub">Could not load alerts.</p><button class="apn-btn" data-inbox-refresh>Retry</button></div>';}
+    var b=slot.querySelector('[data-inbox-refresh]');if(b)b.onclick=function(){slot.dataset.ready='';renderInbox().catch(function(){});};
+  }
   async function render(){
+    renderInbox().catch(function(){});
     injectStyles();
     var slot=document.getElementById('apex-notifications-card'); if(!slot)return;
     if(slot.dataset.ready==='1')return;
@@ -83,7 +92,7 @@
     }catch(e){ status.textContent='Unavailable'; status.className='apn-status off'; grid.innerHTML='<div class="apn-hint">'+esc(e.message)+'</div>'; }
     enableButton.onclick=async function(){this.disabled=true;try{await enable(this);status.textContent='Enabled on this device';status.className='apn-status on';toast('Apex notifications enabled')}catch(e){toast(e.message,true)}finally{this.disabled=false}};
     disableButton.onclick=async function(){this.disabled=true;try{await disable();status.textContent='Not enabled on this device';status.className='apn-status off';toast('Notifications disabled on this device')}catch(e){toast(e.message,true)}finally{this.disabled=false}};
-    testButton.onclick=async function(){this.disabled=true;try{var r=await api('/api/notifications/test',{method:'POST',body:{}});toast('Test push sent to '+r.sent+' device(s)')}catch(e){toast(e.message,true)}finally{this.disabled=false}};
+    testButton.onclick=async function(){this.disabled=true;try{var r=await api('/api/notifications/test',{method:'POST',body:{}});toast(r.sent>0?'Test push accepted for '+r.sent+' device(s)':'No active device accepted the test push',!r.sent)}catch(e){toast(e.message,true)}finally{this.disabled=false}};
   }
   var mo=new MutationObserver(function(){render().catch(function(){})});
   function start(){render().catch(function(){});mo.observe(document.documentElement,{childList:true,subtree:true});window.addEventListener('hashchange',function(){setTimeout(function(){render().catch(function(){})},50)})}

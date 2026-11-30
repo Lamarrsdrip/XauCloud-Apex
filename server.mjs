@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createNotificationEngine } from './notifications.mjs';
+import { createNotificationEngine, notificationForEvent } from './notifications.mjs';
+import { nativePositionAlert, nativeSignalAlert } from './intelligence/apex-native-alerts.mjs';
 import { resolvePersistentDataDir, preparePersistentRuntimeData } from './runtime-data.mjs';
 import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
@@ -794,6 +795,12 @@ async function appendEvent(e){
   NOTIFICATIONS.ingest(row).catch(err=>console.error('APEX_PUSH_INGEST_FAILED',String(err?.message||err)));
   return row;
 }
+async function recordNativeSignalAlert(key,alert){
+  return withLock('native-alert:'+key,async()=>{
+    const previous=(await allEvents()).some(e=>e.eventId===alert.eventId&&normalizeLicense(e.license)===key);
+    if(!previous)await appendEvent(alert);
+  });
+}
 async function allEvents(){
   try{
     return (await fs.readFile(EVENTS,'utf8')).trim().split('\n').filter(Boolean)
@@ -1185,7 +1192,7 @@ async function buildMe(key){
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
       astra:await ASTRA.status(key).catch(()=>({status:'AI_ERROR',hasKey:false})),
-      bridge:{configured:false,ok:false,reason:'INDEPENDENT_NATIVE_MODE'}};
+      bridge:{configured:bridgeConfigured(),ok:!['BRIDGE_NOT_CONFIGURED','BRIDGE_UNAVAILABLE'].includes(candidate.outlookKnowledge.status),reason:candidate.outlookKnowledge.status}};
   }
   const bridge=await readBridgeStatusSafe(key);
   const remote=bridge.data;
@@ -1346,7 +1353,7 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        link:'command-center-style'});
+        dashboardRevision:'v4-public-outlook-alerts-20261130',link:'command-center-style'});
 
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
     // Pullbacks remain local; no independent Outlook regrading.
@@ -1366,13 +1373,14 @@ const server=http.createServer(async(req,res)=>{
       const v=await validateEa(b.license,b.account,{claim:true});
       if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-outlook:'+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      let strategy;
+      let strategy,positionAlert;
       const valid=await withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
         if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return false;
         const cfg=await getLicenseConfig(v.key);
         strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
         const prev=current.nativeBasket;
+        positionAlert=nativePositionAlert(prev,snapshot,{license:v.key,account:String(b.account)});
         if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=String(b.account);await writeLicenses(all);
@@ -1380,6 +1388,7 @@ const server=http.createServer(async(req,res)=>{
         return true;
       });
       if(!valid)return send(403,'NONE|NOT_BOUND');
+      if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
       // Chat reads this sanitized terminal observation even when Outlook is off.
       await apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
       if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy}));
@@ -1391,6 +1400,11 @@ const server=http.createServer(async(req,res)=>{
         res.setHeader('X-Apex-Outlook-Status',result.status);
         const signal=result.signal;
         const plan=canonicalStrongBasket(signal,hours,now);
+        if(plan){
+          // Durable per-license receipt, independent of broker fill and trading response.
+          const alert=nativeSignalAlert(signal,{license:v.key,account:String(b.account)});
+          if(alert)recordNativeSignalAlert(v.key,alert).catch(e=>console.error('APEX_OUTLOOK_ALERT_FAILED',String(e?.message||e)));
+        }
         return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal}));
       }catch{
         // Pullback recognition remains independent of the Outlook source.
@@ -1667,6 +1681,16 @@ const server=http.createServer(async(req,res)=>{
       const s=await notificationSession(req,res);if(!s)return;
       return json(res,200,{ok:true,publicKey:await NOTIFICATIONS.publicKey()});
     }
+    if(req.method==='GET'&&u.pathname==='/api/notifications/inbox'){
+      const s=await notificationSession(req,res);if(!s)return;
+      const key=normalizeLicense(s.lic),seen=new Set(),items=[];
+      for(const e of (await allEvents()).reverse()){
+        if(normalizeLicense(e.license||e.license_key)!==key||seen.has(e.eventId))continue;
+        const spec=notificationForEvent(e);if(!spec)continue;
+        seen.add(e.eventId);items.push({id:e.eventId,title:spec.title,body:spec.body,at:e.ts});if(items.length===60)break;
+      }
+      return json(res,200,{ok:true,items});
+    }
     if(req.method==='GET'&&u.pathname==='/api/notifications/status'){
       const s=await notificationSession(req,res);if(!s)return;
       const st=await NOTIFICATIONS.status();
@@ -1845,7 +1869,7 @@ const server=http.createServer(async(req,res)=>{
       const file=u.pathname.slice(1);
       const types={'push-sw.js':'application/javascript; charset=utf-8','notifications-ui.js':'application/javascript; charset=utf-8','astra-ui.js':'application/javascript; charset=utf-8','premium.css':'text/css; charset=utf-8','manifest.webmanifest':'application/manifest+json; charset=utf-8','apex-icon.svg':'image/svg+xml'};
       const data=await fs.readFile(path.join(__dirname,'public',file));
-      res.writeHead(200,{'content-type':types[file]||'application/octet-stream','cache-control':['push-sw.js','astra-ui.js','premium.css'].includes(file)?'no-cache':'public, max-age=300'});
+      res.writeHead(200,{'content-type':types[file]||'application/octet-stream','cache-control':['push-sw.js','astra-ui.js','premium.css','notifications-ui.js'].includes(file)?'no-cache':'public, max-age=300'});
       return res.end(data);
     }
 

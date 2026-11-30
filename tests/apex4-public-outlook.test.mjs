@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPublicOutlookReader,normalizePublicOutlook,PUBLIC_OUTLOOK_HOURS} from '../intelligence/apex-public-outlook.mjs';
+import {canonicalStrongBasket,nativeStrategyWire} from '../intelligence/apex4-native-basket-contract.mjs';
+test('public source exact side and id flow into existing terminal wire at any hour',()=>{
+ const now=Date.parse('2026-11-30T05:00:10Z');
+ const s={id:'XC-123',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673.812,publishedAt:now-1000,expiresAt:now+59000};
+ const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',signal:s};
+ const got=normalizePublicOutlook(body,now);
+ const plan=canonicalStrongBasket(got.signal,PUBLIC_OUTLOOK_HOURS,now);
+ assert.equal(plan.side,'SELL');assert.equal(plan.anchor,3673.812);assert.equal(plan.target,3668.812);
+ assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan,signal:got.signal}),/^NATIVE\|XC-123\|SELL\|/);
+ assert.equal(nativeStrategyWire({armed:false,strategy:'OUTLOOK',plan,signal:got.signal}),'NONE|NOT_ARMED|OUTLOOK');
+ assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal:got.signal}),'NONE|ARMED_NO_PLAN|PULLBACK');
+ assert.equal(normalizePublicOutlook({...body,status:'OUTLOOK_STANDARD'},now).signal,null);
+ assert.equal(normalizePublicOutlook({...body,signal:{...s,grade:'STANDARD'}},now).signal,null);
+ assert.equal(normalizePublicOutlook(body,s.expiresAt).signal,null);
+});
+test('coalesces requests and never falls back to stale STRONG on failure',async()=>{
+ let now=10000,calls=0,fail=false;
+ const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',signal:{id:'XC-1',grade:'STRONG',status:'ACTIONABLE',side:'BUY',entry:3673,publishedAt:now,expiresAt:now+60000}};
+ const read=createPublicOutlookReader(async()=>{calls++;if(fail)throw Error('offline');return body;},{clock:()=>now});
+ const results=await Promise.all([read(),read(),read()]);assert.equal(calls,1);assert.equal(results[0].signal.side,'BUY');
+ now+=301;fail=true;assert.equal((await read()).signal,null);assert.equal(calls,2);
+});

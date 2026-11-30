@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
+import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
 import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
@@ -125,6 +126,7 @@ const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.
 const APEX_BRIDGE_SECRET=String(process.env.APEX_BRIDGE_SECRET||'');
 // APEX-AUDIT-021: every remote call is deadline-bounded.
 const BRIDGE_TIMEOUT_MS=Number(process.env.APEX_BRIDGE_TIMEOUT_MS||4000);
+const publicOutlook=createPublicOutlookReader(()=>bridgeRequest('/api/cloud/apex/bridge/strong-outlook',{timeoutMs:650}));
 
 //======================= configuration schema =========================
 // APEX-AUDIT-019: ONE typed allowlist. Anything not named here is not configuration.
@@ -1161,8 +1163,8 @@ async function buildMe(key){
   const nativeFresh=!!native&&Date.now()-native.observedAt<=8000&&Date.now()>=native.observedAt;
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
     strategy:nativeStrategy(lic?.nativeStrategy),appliedStrategy:nativeFresh?native.strategy:null,
-    fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:nativeOutlookHours(process.env.APEX4_NATIVE_OUTLOOK_WAT_HOURS??'8,9'),
-    outlookKnowledge:await apex4Runtime().then(m=>m.nativeOutlookKnowledgeStatus()).catch(()=>({status:'OUTLOOK_GRADE_UNAVAILABLE',rules:0,strongCases:0})),
+    fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
+    outlookKnowledge:{source:'XAUCLOUD_PUBLIC_OUTLOOK',...(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null})},
     execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
   const base={key,status,account:lic?.account||null,lastAccount:lic?.lastAccount||null,
@@ -1346,8 +1348,8 @@ const server=http.createServer(async(req,res)=>{
         secretsAcceptableForProduction:secretProblems().length===0,
         link:'command-center-style'});
 
-    // Native basket contract: generate canonical Outlook inside Apex from
-    // native evidence and the vendored XauCloud grade engine. Separate from the old v4 wire.
+    // Native basket contract: follow the selected XauCloud public STRONG Outlook.
+    // Pullbacks remain local; no independent Outlook regrading.
     if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-outlook'){
       const send=(status,txt)=>{
         res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});
@@ -1383,9 +1385,9 @@ const server=http.createServer(async(req,res)=>{
       if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy}));
       if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy}));
       try{
-        const hours=nativeOutlookHours(process.env.APEX4_NATIVE_OUTLOOK_WAT_HOURS??'8,9');
+        const hours=PUBLIC_OUTLOOK_HOURS;
+        const result=bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null};
         const now=Date.now();
-        const result=await apex4Runtime().then(m=>m.nativeOutlookForBasket(v.key,String(b.account),b,now,hours));
         res.setHeader('X-Apex-Outlook-Status',result.status);
         const signal=result.signal;
         const plan=canonicalStrongBasket(signal,hours,now);

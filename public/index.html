@@ -1187,7 +1187,7 @@ function pageSettings(me){
   if(window.AstraUI)html+=window.AstraUI.card(me,true);
   html+='</section>';
   html+=startSettingsPanel('more','More preferences','Notifications and specialist strategy controls.');
-  html += '<div class="card"><h3>Notifications</h3><p>Manage alerts and device preferences.</p><a class="btn btn-ghost" href="#notifications">Open notifications</a></div>';
+  html += '<div id="apex-notifications-card"></div>';
 
   html += '<div class="card"><button class="details-toggle" type="button" id="advanced-toggle" aria-expanded="false" aria-controls="advanced-body" style="width:100%;background:none;border:0;text-align:left;color:inherit"><h3 style="margin:0">Advanced strategy controls</h3><span class="chev" id="advanced-chev">&#9662;</span></button>'
     + '<div id="advanced-body">'

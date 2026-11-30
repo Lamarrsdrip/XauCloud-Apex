@@ -120,7 +120,7 @@ const OUTBOX=path.join(DATA,'bridge-outbox.ndjson');
 const MANAGER_LEASES=path.join(DATA,'manager-leases.json');
 const APEX_PUBLIC_ORIGIN=String(process.env.APEX_PUBLIC_ORIGIN||'https://apex.xaucloud.io').trim().replace(/\/+$/,'');
 const NOTIFICATIONS=createNotificationEngine({dataDir:DATA,origin:APEX_PUBLIC_ORIGIN,logger:console});
-const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent});
+const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent,publicOutlook:async()=>APEX4_NATIVE_PREVIEW?(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}):null});
 const NATIVE_RELEASE=APEX4_NATIVE_PREVIEW?MANIFEST.nativeRelease:null;
 const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:NATIVE_RELEASE?.version??MANIFEST.version,nativeRelease:NATIVE_RELEASE});
 const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.io').trim().replace(/\/+$/,'');
@@ -795,10 +795,15 @@ async function appendEvent(e){
   NOTIFICATIONS.ingest(row).catch(err=>console.error('APEX_PUSH_INGEST_FAILED',String(err?.message||err)));
   return row;
 }
+const nativeAlertSeen=new Map();
 async function recordNativeSignalAlert(key,alert){
+  if(nativeAlertSeen.has(alert.eventId))return;
   return withLock('native-alert:'+key,async()=>{
+    if(nativeAlertSeen.has(alert.eventId))return;
     const previous=(await allEvents()).some(e=>e.eventId===alert.eventId&&normalizeLicense(e.license)===key);
     if(!previous)await appendEvent(alert);
+    nativeAlertSeen.set(alert.eventId,true);
+    while(nativeAlertSeen.size>4096)nativeAlertSeen.delete(nativeAlertSeen.keys().next().value);
   });
 }
 async function allEvents(){

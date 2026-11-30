@@ -253,9 +253,11 @@ export function observeNativeChat(key,snapshot,now=Date.now()){
  nativeChatObservations.set(key,snapshot);
  while(nativeChatObservations.size>256)nativeChatObservations.delete(nativeChatObservations.keys().next().value);
 }
-export async function nativeChatContext(key,now=Date.now()){
+export async function nativeChatContext(key,now=Date.now(),publicOutlook=null){
  const s=nativeChatObservations.get(key);
  const context=await chatContext(key,now);
+ // Native public mode must not present stale independent Outlook research as authority.
+ if(publicOutlook){context.localOutlook=null;context.lastDecision=null;if(context.historical){delete context.historical.outlookQuality;delete context.historical.hoursWAT;}}
  const native=!!s&&now-s.observedAt<=10000?s:null;
  const quote=s?.quote;
  const observedAt=Number.isSafeInteger(quote?.atMs)?new Date(quote.atMs).toISOString():null;
@@ -266,7 +268,7 @@ export async function nativeChatContext(key,now=Date.now()){
    nativeMarketPolicy:{source:'XauCloud native classifier and vendored opportunity-engine features',frames:['M1','M5','M15','H1'],signals:'two-sided evidence, not probability',
     patterns:['trend continuation','countertrend pullback scalp','reversal reclaim','liquidity sweep','structure reclaim','rejection','momentum recovery'],
     countertrend:'original 5/6 immediate exhaustion evidence plus reclaim; compare both sides',
-    execution:'fixed original entry +/- $5, dynamic margin lots, no individual SL',outlook:'independent STRONG historical grade, 08–10 WAT default',
+    execution:'fixed original entry +/- $5, dynamic margin lots, no individual SL',outlook:publicOutlook?'XauCloud canonical public STRONG only, all market hours; no local regrading':'independent research grading',
     limitations:'Previous classroom fixed-SL outcomes do not validate this basket. No automatic AI execution. Native terminal diagnostics are observations, not independently verified orders.'},
-   outlookKnowledge:await nativeOutlookKnowledgeStatus()};
+   outlookKnowledge:publicOutlook?{source:'XAUCLOUD_PUBLIC_OUTLOOK',...publicOutlook}:await nativeOutlookKnowledgeStatus()};
 }

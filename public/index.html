@@ -244,7 +244,7 @@ button{cursor:pointer}
   <div class="topbar">
     <div class="topbar-inner">
       <div class="topbar-brand"><div class="brand-mark brand-mark-apex" aria-label="Apex">A</div><span>Apex V4</span></div>
-      <div class="pills" id="status-pills" aria-live="polite"></div><button class="shell-account" id="shell-account" type="button" aria-label="Open account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button>
+      <div class="pills" id="status-pills" aria-live="polite"></div><button class="shell-account" id="shell-notifications" type="button" aria-label="Open notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg></button><button class="shell-account" id="shell-account" type="button" aria-label="Open account" title="Account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></button>
     </div>
   </div>
   <div class="layout">
@@ -271,6 +271,7 @@ var NAV = [
   {id:'lab',label:'Research Lab'},
   {id:'learning',label:'Insights'},
   {id:'settings',label:'Settings'},
+  {id:'notifications',label:'Notifications'},
   {id:'account',label:'Account'}
 ];
 function navIcon(id){
@@ -282,6 +283,7 @@ function navIcon(id){
     lab:'<path d="M9 3h6M10 3v7L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5-9V3M8 16h8"/>',
     learning:'<path d="M3 3v18h18"/><path d="M7 15l4-5 3 2 5-7"/>',
     settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9L7 7m10 10 2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
+    notifications:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
     account:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'
   };
   return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(shapes[id]||shapes.dashboard)+'</svg>';
@@ -463,9 +465,10 @@ function renderNav(){
   var showLab=!STATE.me?.candidate;
   var visibleItem=function(id){if(STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return !['lab','history','learning'].includes(id);return showLab||id!=='lab';};
   bottomnav.style.gridTemplateColumns=showLab?'':'repeat(4,minmax(0,1fr))';
-  var groups=[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['settings','account']}];
+  var groups=[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['notifications','settings','account']}];
   sidebar.innerHTML=groups.map(function(g){return '<div class="nav-group"><div class="nav-caption">'+g.name+'</div>'+g.ids.filter(visibleItem).map(function(id){return item(NAV.find(function(n){return n.id===id;}),false);}).join('')+'</div>';}).join('')+'<div class="sidebar-footer"><span>PRIVATE WORKSPACE</span><button class="navitem" id="logout-btn"><span class="ic">&#10162;</span><span>Sign out</span></button></div>';
   bottomnav.innerHTML=['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
+  var notifyButton=document.getElementById('shell-notifications');if(notifyButton){notifyButton.onclick=function(){location.hash='#notifications';};notifyButton.setAttribute('aria-pressed',String(STATE.page==='notifications'));}
   var accountButton=document.getElementById('shell-account');if(accountButton)accountButton.onclick=function(){location.hash='#account';};
   Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function(el){
     el.addEventListener('click', function(){ location.hash = '#'+el.getAttribute('data-nav'); });
@@ -497,6 +500,7 @@ function renderPage(){
   else if (STATE.page==='history') main.innerHTML = pageHistory(me);
   else if (STATE.page==='learning') main.innerHTML = pageLearning(me);
   else if (STATE.page==='ai'||STATE.page==='lab') {if(window.AstraUI&&typeof window.AstraUI.chatPage==='function'&&typeof window.AstraUI.bindChat==='function'){main.innerHTML=window.AstraUI.chatPage(me,STATE.page==='lab'?'lab':'chat');window.AstraUI.bindChat(me);}else{main.innerHTML='<section class="card"><h1>Apex AI</h1><p>The research interface could not load. Reload to retrieve the current version.</p><button id="reload-ai" class="btn btn-primary">Reload Apex</button></section>';document.getElementById('reload-ai').onclick=function(){location.reload();};}}
+  else if (STATE.page==='notifications') main.innerHTML = '<div class="apx-work">'+nativeHead('Notifications','Trading alerts and device preferences')+'<div id="apex-notifications-card"></div></div>';
   else if (STATE.page==='settings') { main.innerHTML = pageSettings(me); wireSettings(me); }
   else if (STATE.page==='account') {main.innerHTML = pageAccount(me);if(me.candidate?.mode==='APEX4_NATIVE_BASKET')wireSettings(me);}
   wireDashboardControls();
@@ -1074,7 +1078,7 @@ function activateSettingsTab(tab){
 }
 
 function pageSettings(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI')+nativeSetup(me,true)+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches are on Home. Full-margin baskets without individual stops can be liquidated by the broker.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI') +nativeSetup(me,true)+'<section class="apx-panel"><div class="apx-line"><div><strong>Notifications</strong><p>Manage trading alerts and device permissions.</p></div><a class="apx-action" href="#notifications">Open ↗</a></div></section>'+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches are on Home. Full-margin baskets without individual stops can be liquidated by the broker.</p></section></div>';
 
   var s = me.settings || {};
   var adv = s.advanced || {};
@@ -1183,7 +1187,7 @@ function pageSettings(me){
   if(window.AstraUI)html+=window.AstraUI.card(me,true);
   html+='</section>';
   html+=startSettingsPanel('more','More preferences','Notifications and specialist strategy controls.');
-  html += '<div id="apex-notifications-card"></div>';
+  html += '<div class="card"><h3>Notifications</h3><p>Manage alerts and device preferences.</p><a class="btn btn-ghost" href="#notifications">Open notifications</a></div>';
 
   html += '<div class="card"><button class="details-toggle" type="button" id="advanced-toggle" aria-expanded="false" aria-controls="advanced-body" style="width:100%;background:none;border:0;text-align:left;color:inherit"><h3 style="margin:0">Advanced strategy controls</h3><span class="chev" id="advanced-chev">&#9662;</span></button>'
     + '<div id="advanced-body">'

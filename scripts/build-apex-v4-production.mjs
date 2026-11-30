@@ -22,6 +22,7 @@ export const baseline = Object.freeze({
 });
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const eaVersion = '4.114';
 
 function replaceOnce(source, before, after) {
   const parts = source.split(before);
@@ -40,7 +41,7 @@ export function adaptVerifiedBaseline(files) {
   let source = files['XauCloud-Apex-v4-NativeBasket-TESTER.mq5'].toString('utf8');
   source = replaceOnce(source, '#include "Apex4-M10-Observer-Safety.mqh"', '#include "Apex-V4-Evidence.mqh"');
   source = replaceOnce(source, '#include "Apex4-NativeBasket-Tester.mqh"', '#include "Apex-V4-Engine.mqh"');
-  source = replaceOnce(source, '#property version   "4.110"', '#property version   "4.113"\n#property description "Apex V4"');
+  source = replaceOnce(source, '#property version   "4.110"', `#property version   "${eaVersion}"\n#property description "Apex V4"`);
   source = replaceOnce(source, '#property link      "https://xaucloud.io"', '#property link      "https://apex.xaucloud.io"');
   source = replaceOnce(source, 'replay ? "TESTER" : "DEMO", AccountInfoInteger(ACCOUNT_LOGIN)',
     'replay ? "TESTER" : ApexAccountEnvironment(), AccountInfoInteger(ACCOUNT_LOGIN)');
@@ -66,7 +67,7 @@ export function adaptVerifiedBaseline(files) {
     '      if(!ApexBasketTesterOnly()) apexNativeTrade.SetTypeFilling(ApexBasketFilling());\n' +
     '      if(!apexNativeTrade.PositionClose(ticket)');
   engine = replaceOnce(engine, '   Print("APEX_NATIVE ",ApexBasketTesterOnly()?"TESTER":"DEMO"," | XauCloud v6.29.1 | no SL | fixed $5 basket target | dynamic broker margin | pacing=",InpApexOrderGapMilliseconds,"ms");',
-    '   Print("Apex V4 | ",ApexBasketTesterOnly()?"historical replay":ApexAccountEnvironment()," | fixed $5 basket target | pacing=",InpApexOrderGapMilliseconds,"ms");');
+    `   Print("Apex V${eaVersion} | ",ApexBasketTesterOnly()?"historical replay":ApexAccountEnvironment()," | strategy=",ApexStrategyName()," | fixed $5 basket target | pacing=",InpApexOrderGapMilliseconds,"ms");`);
   engine = replaceOnce(engine, '\\"environment\\":\\"DEMO\\"', '\\"environment\\":\\"%s\\"');
   engine = replaceOnce(engine,
     '      InpApexNativeLicense,AccountInfoInteger(ACCOUNT_LOGIN),ApexBasketCanStart()',
@@ -95,7 +96,38 @@ export function adaptVerifiedBaseline(files) {
   engine = replaceOnce(engine, "input int InpApexReplayEntryFreshSeconds = 25;",
     "input int InpApexReplayEntryFreshSeconds = 25;");
   engine = replaceOnce(engine, "bool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(apexDemoArmed&&apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=8000));}",
-    "bool ApexTerminalPermissions(){return InpApexExecution&&(bool)TerminalInfoInteger(TERMINAL_CONNECTED)&&(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&(bool)MQLInfoInteger(MQL_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);}\nbool ApexControlFresh(){return apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=2500;}\nbool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(ApexTerminalPermissions()&&apexDemoArmed&&ApexControlFresh()));}");
+    String.raw`const ulong APEX_CONTROL_TTL_MS=15000;
+bool ApexTerminalPermissions(){return InpApexExecution&&(bool)TerminalInfoInteger(TERMINAL_CONNECTED)&&(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&(bool)MQLInfoInteger(MQL_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);}
+bool ApexControlFresh(){return apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=APEX_CONTROL_TTL_MS;}
+bool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(ApexTerminalPermissions()&&apexDemoArmed&&ApexControlFresh()));}
+bool ApexAcknowledgeControl(const bool armed,const string mode)
+{
+   string previous=ApexStrategyName();
+   if(!ApexApplyStrategy(mode))return false;
+   if(!ApexControlFresh()||apexDemoArmed!=armed||previous!=mode)
+      Print("Apex control | armed=",armed," | strategy=",mode);
+   apexDemoArmed=armed;
+   apexLastControlAck=GetTickCount64();
+   return true;
+}
+string apexPullbackDiagnostic="";
+long apexPullbackLastDiagnosticEpisode=0;
+void ApexPullbackDiagnostic(const string reason,const long episode=0)
+{
+   if(ApexBasketTesterOnly()||(apexPullbackDiagnostic==reason&&apexPullbackLastDiagnosticEpisode==episode))return;
+   apexPullbackDiagnostic=reason;
+   apexPullbackLastDiagnosticEpisode=episode;
+   Print("APEX_PULLBACK_STATUS ",reason," episode=",episode);
+}
+string ApexPullbackAuthorizationBlock()
+{
+   if(ApexBasketTesterOnly())return "";
+   if(!ApexPullbacksOn())return "PULLBACK_DISABLED";
+   if(!ApexTerminalPermissions())return "TERMINAL_TRADE_DISABLED";
+   if(!ApexControlFresh())return "AUTHORIZATION_UNAVAILABLE";
+   if(!apexDemoArmed)return "DASHBOARD_STOPPED";
+   return "";
+}`);
   engine = replaceOnce(engine, "   apexStrategy=InpApexStrategy;",
     "   apexStrategy=InpApexStrategy;\n   if(ApexBasketTesterOnly()&&!InpApexReplayStrongOutlook&&apexStrategy==APEX_OUTLOOK_AND_PULLBACK) { apexStrategy=APEX_PULLBACK_ONLY; Print(\"Apex V4 tester: pullback replay; enable Outlook replay and supply its CSV to test both\"); }");
   engine = replaceOnce(engine, "      AccountInfoString(ACCOUNT_CURRENCY)!=\"USD\")return false;",
@@ -121,23 +153,180 @@ export function adaptVerifiedBaseline(files) {
     "else if(!EventSetMillisecondTimer(InpApexOrderGapMilliseconds)) { Print(\"Apex V4 startup failed: timer error=\",GetLastError()); return INIT_FAILED; }");
   source = replaceOnce(source, "   Print(\"=== \", XAUAI_EA_VERSION, \" STI STOPPED | Trades:\", totalTrades, \" W:\", wins, \" L:\", losses, \" ===\");",
     "   Print(\"=== Apex V4 STOPPED | reason=\",reason,\" | observer trades:\",totalTrades,\" ===\");");
-  engine = replaceOnce(engine, "   int status=WebRequest(\"POST\",\"https://apex.xaucloud.io/api/apex/v4/native-outlook\",\"Content-Type: application/json\\r\\n\",1000,data,result,headers);",
-    "   ResetLastError();\n   int status=WebRequest(\"POST\",\"https://apex.xaucloud.io/api/apex/v4/native-outlook\",\"Content-Type: application/json\\r\\n\",1000,data,result,headers);\n   static int lastStatus=-999; static int lastError=-999; int networkError=status<0?GetLastError():0;\n   if(status!=lastStatus||networkError!=lastError) { Print(\"Apex V4 connection HTTP=\",status,\" terminal error=\",networkError); lastStatus=status; lastError=networkError; }");
+  // Keep the synchronous request out of the local market and basket entry paths.
+  source = replaceOnce(source, String.raw`   ApexBasketReplayTick();
+   if(apexBasketSide!=0) return;
+   ApexBasketLiveOutlookTick();
+   if(apexBasketSide!=0) return;
+   ApexBasketConsiderNative();`, String.raw`   ApexBasketReplayTick();
+   if(apexBasketSide!=0) return;
+   ApexBasketConsiderNative();`);
+  source = replaceOnce(source, '   ApexBasketLiveOutlookTick();', '   ApexBasketPoll();');
 
-  engine = replaceOnce(engine, "   ulong interval=apexBasketSide!=0?5000:1000;",
-    "   ulong interval=1000; // Poll remote controls during active baskets as well.");
-  engine = replaceOnce(engine, "   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())return;",
-    "   if(!ApexBasketTesterOnly()) ApexBasketLiveOutlookTick(); // Exit checks above take priority; refresh controls before new orders.\n   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())return;");
-  engine = replaceOnce(engine, "   if(volume<=0){apexBasketRetryCeiling=0;return;}",
-    "   if(volume<=0){apexBasketRetryCeiling=0;return;}\n   if(!ApexBasketCanStart())return; // Authorization may expire during broker OrderCheck.");
-  engine = replaceOnce(engine, "   if(status==401||status==403||line==\"NONE|NOT_ARMED\"||line==\"NONE|CANDIDATE_DISABLED\"){apexDemoArmed=false;return;}\n   // No new Outlook may originate during an outage. Native demo execution,\n   // once armed this session, retains its local recognition and exit logic.\n   if(status!=200)return;\n   int n=StringSplit(line,'|',parts);\n   if(n==3&&parts[0]==\"NONE\"&&parts[1]==\"ARMED_NO_PLAN\"&&ApexApplyStrategy(parts[2])){apexDemoArmed=true;apexLastControlAck=GetTickCount64();return;}\n   if(n==3&&parts[0]==\"NONE\"&&parts[1]==\"NOT_ARMED\"){ApexApplyStrategy(parts[2]);apexDemoArmed=false;return;}\n   if(n!=8||parts[0]!=\"NATIVE\"||(parts[2]!=\"BUY\"&&parts[2]!=\"SELL\")||!ApexApplyStrategy(parts[7]))return;",
-    "   // No stale permission after a failed, malformed or rejected control reply.\n   apexDemoArmed=false;apexLastControlAck=0;\n   if(status!=200)return;\n   int n=StringSplit(line,'|',parts);\n   if(n==3&&parts[0]==\"NONE\"&&(parts[1]==\"ARMED_NO_PLAN\"||parts[1]==\"NOT_ARMED\")&&ApexApplyStrategy(parts[2])){apexDemoArmed=parts[1]==\"ARMED_NO_PLAN\";apexLastControlAck=now;return;}\n   if(n!=8||parts[0]!=\"NATIVE\"||(parts[2]!=\"BUY\"&&parts[2]!=\"SELL\")||(parts[7]!=\"BOTH\"&&parts[7]!=\"OUTLOOK\")||!ApexApplyStrategy(parts[7]))return;");
-  engine = replaceOnce(engine, "   if(anchor<=5||MathAbs(target-anchor-side*5.0)>0.000001||at>utc||utc>=expires||utc-at>60)return;\n   apexDemoArmed=true;apexLastControlAck=GetTickCount64();",
-    "   if(anchor<=5||MathAbs(target-anchor-side*5.0)>0.000001||expires<=at)return;\n   apexDemoArmed=true;apexLastControlAck=now;\n   if(at>utc||utc>=expires||utc-at>60)return;");
-  engine = replaceOnce(engine, "   if(!ApexBasketSave()){apexDemoArmed=false;return;}",
-    "   if(!ApexBasketSave()){apexDemoArmed=false;apexLastControlAck=0;return;}");
-  engine = replaceOnce(engine, "   MqlTick observed;",
-    "   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(\",\\\"controlFresh\\\":%s,\\\"remoteArmed\\\":%s,\\\"localExecutionAllowed\\\":%s,\\\"localPullbackEnabled\\\":%s,\\\"localOutlookEnabled\\\":%s}\",ApexControlFresh()?\"true\":\"false\",ApexControlFresh()?(apexDemoArmed?\"true\":\"false\"):\"null\",ApexTerminalPermissions()?\"true\":\"false\",InpApexNativePullbackEnabled?\"true\":\"false\",InpApexNativeLiveOutlook?\"true\":\"false\");\n   MqlTick observed;");
+  engine = replaceOnce(engine, 'void ApexBasketLiveOutlookTick()', 'void ApexBasketPoll()');
+  engine = replaceOnce(engine, String.raw`   // Synchronous HTTP must not interrupt the rapid fill loop. Once the
+   // broker cannot fund another order, normal telemetry/polling resumes.
+   // Poll even while fills continue: the remote pause switch must remain reachable.
+   ulong interval=apexBasketSide!=0?5000:1000;
+   if(apexLastPoll>0&&now-apexLastPoll<interval)return;
+   apexLastPoll=now;`, String.raw`   if(apexLastPoll>0&&now-apexLastPoll<1000)return;
+   apexLastPoll=now;
+   static bool nextControl=true;
+   const bool controlOnly=nextControl||!ApexControlFresh()||!apexDemoArmed||!ApexOutlookOn();
+   nextControl=!controlOnly;`);
+  engine = replaceOnce(engine, String.raw`   int status=WebRequest("POST","https://apex.xaucloud.io/api/apex/v4/native-outlook","Content-Type: application/json\r\n",1000,data,result,headers);`,
+    String.raw`   string endpoint="https://apex.xaucloud.io/api/apex/v4/native-outlook";
+   if(controlOnly)endpoint+="?control=1";
+   ResetLastError();
+   int status=WebRequest("POST",endpoint,"Content-Type: application/json\r\n",1000,data,result,headers);
+   static int lastStatus[2]={-999,-999},lastError[2]={-999,-999};
+   int channel=controlOnly?0:1,networkError=status<0?GetLastError():0;
+   if(status!=lastStatus[channel]||networkError!=lastError[channel])
+   {
+      Print("Apex V4 ",controlOnly?"control":"Outlook"," HTTP=",status," terminal error=",networkError);
+      lastStatus[channel]=status;lastError[channel]=networkError;
+   }`);
+
+  const responseStart = '   if(status==401||status==403||line=="NONE|NOT_ARMED"';
+  const responseEnd = '\n}\nvoid ApexBasketReplayTick()';
+  const responseOffset = engine.indexOf(responseStart);
+  const responseEndOffset = engine.indexOf(responseEnd, responseOffset);
+  if (responseOffset < 0 || responseEndOffset < 0) throw new Error('Baseline Outlook response anchors changed');
+  const oldResponse = engine.slice(responseOffset, responseEndOffset);
+  engine = replaceOnce(engine, oldResponse, String.raw`   if(status==401||status==403||line=="NONE|CANDIDATE_DISABLED"||line=="NONE|NOT_ARMED")
+   {
+      if(apexDemoArmed)Print("Apex control authorization revoked: HTTP=",status," ",line);
+      apexDemoArmed=false;apexLastControlAck=0;return;
+   }
+   // Timeouts, rate limits and malformed replies leave the existing grant to expire.
+   if(status!=200)return;
+   int n=StringSplit(line,'|',parts);
+   if(n==3&&parts[0]=="NONE")
+   {
+      if(parts[1]=="NOT_ARMED")
+      {
+         if(!ApexAcknowledgeControl(false,parts[2])){apexDemoArmed=false;apexLastControlAck=0;}
+      }
+      else if(parts[1]=="ARMED_NO_PLAN")
+      {
+         if(controlOnly)ApexAcknowledgeControl(true,parts[2]);
+         else ApexApplyStrategy(parts[2]);
+      }
+      return;
+   }
+   if(n!=8||parts[0]!="NATIVE"||(parts[7]!="BOTH"&&parts[7]!="OUTLOOK"))return;
+   // Older servers can include a plan in the control reply. Its envelope
+   // acknowledges authorization, even if the actual signal has expired.
+   if(controlOnly)ApexAcknowledgeControl(true,parts[7]);
+   if(parts[7]!=ApexStrategyName()||!ApexBasketCanStart()||!ApexOutlookOn())return;
+   if(parts[1]==""||(parts[2]!="BUY"&&parts[2]!="SELL"))return;
+   int side=parts[2]=="BUY"?1:-1;
+   double anchor=StringToDouble(parts[3]),target=StringToDouble(parts[4]);
+   long at=StringToInteger(parts[5]),expires=StringToInteger(parts[6]);
+   utc=(long)TimeGMT();
+   if(!MathIsValidNumber(anchor)||!MathIsValidNumber(target)||anchor<=5||
+      MathAbs(target-anchor-side*5.0)>0.000001||at<=apexLastOutlookAt||at>utc||utc>=expires||utc-at>60)return;
+   long previousOutlookAt=apexLastOutlookAt;
+   apexLastOutlookAt=at;
+   if(!ApexBasketSave()){apexLastOutlookAt=previousOutlookAt;return;}
+   ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"+parts[1]);`);
+  engine = replaceOnce(engine, '   MqlTick observed;', String.raw`   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"controlFresh\":%s,\"remoteArmed\":%s,\"localExecutionAllowed\":%s,\"localPullbackEnabled\":%s,\"localOutlookEnabled\":%s,\"pullbackDiagnostic\":\"%s\",\"eaVersion\":\"${eaVersion}\"}",
+      ApexControlFresh()?"true":"false",ApexControlFresh()?(apexDemoArmed?"true":"false"):"null",
+      ApexTerminalPermissions()?"true":"false",InpApexNativePullbackEnabled?"true":"false",InpApexNativeLiveOutlook?"true":"false",apexPullbackDiagnostic);
+   MqlTick observed;`);
+
+  // The scored candidate is based entirely on the pinned local-market detector.
+  engine = replaceOnce(engine, ' if(!ApexBasketCanStart()||!ApexPullbacksOn()||apexBasketSide!=0||ApexBasketPositions()>0||ApexBasketHasPending()||ApexBasketOtherExposure())return;',
+    String.raw` if(!ApexBasketAllowed()||apexBasketSide!=0)return;
+ if(ApexBasketTesterOnly()&&(!ApexPullbacksOn()||ApexBasketPositions()>0||ApexBasketHasPending()||ApexBasketOtherExposure()))return;`);
+  engine = replaceOnce(engine, '    g_m10Decision.closedBarTime!=g_m10Snapshot.closedBarTime||g_m10Decision.closedBarTime<=0)return;',
+    '    g_m10Decision.closedBarTime!=g_m10Snapshot.closedBarTime||g_m10Decision.closedBarTime<=0){ApexPullbackDiagnostic("WAITING_M10");return;}');
+  engine = replaceOnce(engine, '||ArraySize(bufEMAFast)<2||ArraySize(bufEMASlow)<2)return;',
+    '||ArraySize(bufEMAFast)<2||ArraySize(bufEMASlow)<2){ApexPullbackDiagnostic("MARKET_DATA_UNAVAILABLE");return;}');
+  engine = replaceOnce(engine, '    CopyRates(_Symbol,PERIOD_M15,1,120,fifteen)<30||CopyRates(_Symbol,PERIOD_H1,1,120,hour)<30)return;',
+    '    CopyRates(_Symbol,PERIOD_M15,1,120,fifteen)<30||CopyRates(_Symbol,PERIOD_H1,1,120,hour)<30){ApexPullbackDiagnostic("MARKET_DATA_UNAVAILABLE");return;}');
+  engine = replaceOnce(engine, 'apexEntryDiagnostic="Conflicting pullbacks | "+apexEntryDiagnostic;return;',
+    'apexEntryDiagnostic="Conflicting pullbacks | "+apexEntryDiagnostic;ApexPullbackDiagnostic("CONFLICTING_PULLBACKS");return;');
+  engine = replaceOnce(engine, ' if(chosen.episode<=apexBasketLastSignal)return;',
+    String.raw` if(chosen.episode<=apexBasketLastSignal)
+ {
+   if(apexPullbackLastDiagnosticEpisode!=chosen.episode)ApexPullbackDiagnostic("EPISODE_ALREADY_EXECUTED",chosen.episode);
+   return;
+ }
+ string block=ApexPullbackAuthorizationBlock();
+ if(block!=""){ApexPullbackDiagnostic(block,chosen.episode);return;}
+ if(ApexBasketPositions()>0||ApexBasketHasPending()||ApexBasketOtherExposure())
+ {ApexPullbackDiagnostic("EXISTING_EXPOSURE",chosen.episode);return;}`);
+  engine = replaceOnce(engine, ' if(ApexBasketStart(chosen.side,entry,"NATIVE_XAUCLOUD_PULLBACK:"+chosen.stage))\n {apexBasketLastSignal=chosen.episode;if(!ApexBasketSave())apexBasketUncertain=true;}',
+    String.raw` if(ApexBasketStart(chosen.side,entry,"NATIVE_XAUCLOUD_PULLBACK:"+chosen.stage,chosen.episode))
+ {
+   apexBasketLastSignal=chosen.episode;
+   if(!ApexBasketSave()){apexBasketUncertain=true;ApexPullbackDiagnostic("STATE_SAVE_FAILED",chosen.episode);}
+ }`);
+
+  // Attach a diagnostic to the initial order while retaining the pinned sizing and exits.
+  engine = replaceOnce(engine, 'const double anchor,const string source)', 'const double anchor,const string source,const long pullbackEpisode=0)');
+  engine = replaceOnce(engine, 'void ApexBasketManage()', 'void ApexBasketManage(const long pullbackEpisode=0)');
+  for (const [check, reason] of [
+    ['   if(step<=0||vol<=0)', 'INVALID_VOLUME'],
+    ['   if(vol<SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN)||vol>SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MAX))', 'INVALID_VOLUME'],
+    ['   if(dir*((dir>0?q.ask:q.bid)-(anchor+dir*5.0))>=0)', 'TARGET_PASSED'],
+    ['   MqlTick q;if(!SymbolInfoTick(_Symbol,q)||q.bid<=0||q.ask<q.bid)', 'MARKET_DATA_UNAVAILABLE'],
+  ]) {
+    engine = replaceOnce(engine, check + 'return false;',
+      check + `{if(pullbackEpisode>0)ApexPullbackDiagnostic("${reason}",pullbackEpisode);return false;}`);
+  }
+  engine = replaceOnce(engine, '   if(!ApexBasketSave()){ApexBasketReset();return false;}',
+    '   if(!ApexBasketSave()){if(pullbackEpisode>0)ApexPullbackDiagnostic("STATE_SAVE_FAILED",pullbackEpisode);ApexBasketReset();return false;}');
+  engine = replaceOnce(engine, '   ApexBasketManage();', '   ApexBasketManage(pullbackEpisode);');
+  engine = replaceOnce(engine, '   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())return;',
+    String.raw`   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())
+   {
+      if(pullbackEpisode>0)
+      {
+         string block=ApexPullbackAuthorizationBlock();
+         ApexPullbackDiagnostic(block!=""?block:"EXISTING_EXPOSURE",pullbackEpisode);
+      }
+      return;
+   }`);
+  engine = replaceOnce(engine, '      ApexBasketHasPending()||ApexBasketOtherExposure()||(dir!=1&&dir!=-1)||anchor<=5)return false;',
+    String.raw`      ApexBasketHasPending()||ApexBasketOtherExposure()||(dir!=1&&dir!=-1)||anchor<=5)
+   {
+      if(pullbackEpisode>0)
+      {
+         string block=ApexPullbackAuthorizationBlock();
+         ApexPullbackDiagnostic(block!=""?block:"EXISTING_EXPOSURE",pullbackEpisode);
+      }
+      return false;
+   }`);
+  engine = replaceOnce(engine, '   if(!SymbolInfoTick(_Symbol,q)||q.bid<=0||q.ask<q.bid)return;',
+    '   if(!SymbolInfoTick(_Symbol,q)||q.bid<=0||q.ask<q.bid){if(pullbackEpisode>0)ApexPullbackDiagnostic("MARKET_DATA_UNAVAILABLE",pullbackEpisode);return;}');
+  engine = replaceOnce(engine, '   {ApexBasketClose();return;}',
+    '   {if(pullbackEpisode>0)ApexPullbackDiagnostic("TARGET_PASSED",pullbackEpisode);ApexBasketClose();return;}');
+  engine = replaceOnce(engine, '   if(apexBasketSide*(apexBasketTarget-price)<=0)return;',
+    '   if(apexBasketSide*(apexBasketTarget-price)<=0){if(pullbackEpisode>0)ApexPullbackDiagnostic("TARGET_PASSED",pullbackEpisode);return;}');
+  engine = replaceOnce(engine, '   if(volume<=0){apexBasketRetryCeiling=0;return;}',
+    String.raw`   if(volume<=0){if(pullbackEpisode>0)ApexPullbackDiagnostic("BROKER_MARGIN_OR_VOLUME",pullbackEpisode);apexBasketRetryCeiling=0;return;}
+   if(!ApexBasketCanStart())
+   {
+      if(pullbackEpisode>0)ApexPullbackDiagnostic(ApexPullbackAuthorizationBlock(),pullbackEpisode);
+      return;
+   }`);
+  engine = replaceOnce(engine, '      if(!ApexBasketSave()){apexBasketUncertain=true;Print("APEX_NATIVE_FILL_STATE_SAVE_FAILED");}',
+    String.raw`      if(pullbackEpisode>0)ApexPullbackDiagnostic("ENTRY_FILLED",pullbackEpisode);
+      if(!ApexBasketSave()){if(pullbackEpisode>0)ApexPullbackDiagnostic("STATE_SAVE_FAILED",pullbackEpisode);apexBasketUncertain=true;Print("APEX_NATIVE_FILL_STATE_SAVE_FAILED");}`);
+  engine = replaceOnce(engine, '      double next=NormalizeDouble(volume-SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8);',
+    String.raw`      if(pullbackEpisode>0)ApexPullbackDiagnostic("BROKER_MARGIN_OR_VOLUME",pullbackEpisode);
+      double next=NormalizeDouble(volume-SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP),8);`);
+  engine = replaceOnce(engine, '   Print("APEX_NATIVE_ORDER_REJECT_OR_UNCERTAIN ret=",ret);',
+    String.raw`   if(pullbackEpisode>0)ApexPullbackDiagnostic("ENTRY_UNCERTAIN",pullbackEpisode);
+   Print("APEX_NATIVE_ORDER_REJECT_OR_UNCERTAIN ret=",ret);`);
+  engine = replaceOnce(engine, '      ret==TRADE_RETCODE_PRICE_OFF||ret==TRADE_RETCODE_MARKET_CLOSED||ret==TRADE_RETCODE_TOO_MANY_REQUESTS)return;',
+    String.raw`      ret==TRADE_RETCODE_PRICE_OFF||ret==TRADE_RETCODE_MARKET_CLOSED||ret==TRADE_RETCODE_TOO_MANY_REQUESTS)
+   {
+      if(pullbackEpisode>0)ApexPullbackDiagnostic("BROKER_REJECTED",pullbackEpisode);
+      return;
+   }`);
 
   let evidence = files['Apex4-M10-Observer-Safety.mqh'].toString('utf8');
   evidence = replaceOnce(evidence, 'input string InpApexEvidenceId = "";  // SHA-256(Apex license + "|" + demo account)',
@@ -167,7 +356,7 @@ export async function generateApexV4(upstream, destination) {
     await mkdir(join(destination, 'lease'), { recursive: true });
     await Promise.all(Object.entries(adapted).map(([name, bytes]) => writeFile(join(destination, name), bytes)));
     const receipt = {
-      product: 'Apex V4', eaVersion: '4.113', filename: 'Apex-V4.ex5', baseline,
+      product: 'Apex V4', eaVersion, filename: 'Apex-V4.ex5', baseline,
       productionSources: Object.fromEntries(Object.entries(adapted).map(([name, bytes]) => [name, hash(bytes)])),
     };
     await writeFile(join(destination, 'Apex-V4.source.json'), JSON.stringify(receipt, null, 2) + '\n');

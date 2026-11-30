@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const DEFAULT_PREFS = Object.freeze({
+  strongOutlook: true,
   setupDetected: true,
   tradeFired: true,
   newLayers: true,
@@ -87,6 +88,15 @@ export function notificationForEvent(e) {
   const layer = Number(e.layer || 0);
   const lines = [];
 
+  if (type === 'NATIVE_STRONG_OUTLOOK_RECEIVED') {
+    return {preference:'strongOutlook',title:'XauCloud STRONG Outlook · '+d,body:[sym,px?'Published entry: '+px:'', 'Received by Apex; not a broker fill.'].filter(Boolean).join('\n'),urgency:'high'};
+  }
+  if (type === 'NATIVE_POSITIONS_OBSERVED') {
+    return {preference:e.first?'tradeFired':'newLayers',title:e.first?'Apex position opened':'Apex positions increased',body:[d+' '+sym,'MT5 reports '+e.positions+' open position(s).'].join('\n'),urgency:'high'};
+  }
+  if (type === 'NATIVE_BASKET_FLAT') {
+    return {preference:'campaignClosed',title:'Apex basket is flat',body:'MT5 reports no remaining basket positions. Realised P/L is not yet verified.',urgency:'high'};
+  }
   if (type === 'WATCH_ARMED') {
     lines.push(`Potential ${d || ''} reversal detected`.trim(), sym, 'Watching for confirmation');
     if (score !== null) lines.push(`Score: ${score.toFixed(0)}`);
@@ -443,7 +453,7 @@ export function createNotificationEngine({ dataDir, origin = 'https://apex.xaucl
         return { queued: false, reason: 'preference_disabled' };
       }
 
-      const url = `${origin.replace(/\/$/, '')}/?event=${encodeURIComponent(eid)}`;
+      const url = `${origin.replace(/\/$/, '')}/?event=${encodeURIComponent(eid)}#notifications`;
       outbox.push({
         id: queueId, license, eventId: eid, eventType: String(event.type), preference: spec.preference,
         payload: {

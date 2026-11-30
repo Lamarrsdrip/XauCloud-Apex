@@ -458,16 +458,17 @@ function route(){
 function renderNav(){
   function item(n,mobile){
     var selected=STATE.page===n.id||(mobile&&n.id==='campaigns'&&['history','learning'].includes(STATE.page))||(mobile&&n.id==='settings'&&STATE.page==='account');
-    var title=mobile?(n.id==='dashboard'?'Home':n.id==='ai'?'AI':n.id==='lab'?'Lab':n.label):n.label;
+    var title=mobile?(n.id==='dashboard'?'Home':n.id==='ai'?'AI':n.id==='lab'?'Lab':n.id==='notifications'?'Alerts':n.label):n.label;
     return '<button class="navitem'+(selected?' active':'')+'" data-nav="'+n.id+'" '+(selected?'aria-current="page"':'')+'><span class="ic">'+navIcon(n.id)+'</span><span>'+title+'</span></button>';
   }
   var sidebar=document.getElementById('sidebar'),bottomnav=document.getElementById('bottomnav');
   var showLab=!STATE.me?.candidate;
   var visibleItem=function(id){if(STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return !['lab','history','learning'].includes(id);return showLab||id!=='lab';};
-  bottomnav.style.gridTemplateColumns=showLab?'':'repeat(4,minmax(0,1fr))';
+  var nativeV4=STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET';
+  bottomnav.style.gridTemplateColumns=showLab||nativeV4?'':'repeat(4,minmax(0,1fr))';
   var groups=[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['notifications','settings','account']}];
   sidebar.innerHTML=groups.map(function(g){return '<div class="nav-group"><div class="nav-caption">'+g.name+'</div>'+g.ids.filter(visibleItem).map(function(id){return item(NAV.find(function(n){return n.id===id;}),false);}).join('')+'</div>';}).join('')+'<div class="sidebar-footer"><span>PRIVATE WORKSPACE</span><button class="navitem" id="logout-btn"><span class="ic">&#10162;</span><span>Sign out</span></button></div>';
-  bottomnav.innerHTML=['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
+  bottomnav.innerHTML=nativeV4?['dashboard','campaigns','ai','notifications','settings'].map(function(id){return item(NAV.find(function(n){return n.id===id;}),true);}).join(''):['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
   var notifyButton=document.getElementById('shell-notifications');if(notifyButton){notifyButton.onclick=function(){location.hash='#notifications';};notifyButton.setAttribute('aria-pressed',String(STATE.page==='notifications'));}
   var accountButton=document.getElementById('shell-account');if(accountButton)accountButton.onclick=function(){location.hash='#account';};
   Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function(el){
@@ -500,7 +501,7 @@ function renderPage(){
   else if (STATE.page==='history') main.innerHTML = pageHistory(me);
   else if (STATE.page==='learning') main.innerHTML = pageLearning(me);
   else if (STATE.page==='ai'||STATE.page==='lab') {if(window.AstraUI&&typeof window.AstraUI.chatPage==='function'&&typeof window.AstraUI.bindChat==='function'){main.innerHTML=window.AstraUI.chatPage(me,STATE.page==='lab'?'lab':'chat');window.AstraUI.bindChat(me);}else{main.innerHTML='<section class="card"><h1>Apex AI</h1><p>The research interface could not load. Reload to retrieve the current version.</p><button id="reload-ai" class="btn btn-primary">Reload Apex</button></section>';document.getElementById('reload-ai').onclick=function(){location.reload();};}}
-  else if (STATE.page==='notifications') main.innerHTML = '<div class="apx-work">'+nativeHead('Notifications','Trading alerts and device preferences')+'<div id="apex-notifications-card"></div></div>';
+  else if (STATE.page==='notifications') main.innerHTML = '<div class="apx-work">'+nativeHead('Notifications','Trading alerts and device preferences')+'<div id="apex-notification-inbox"></div><div id="apex-notifications-card"></div></div>';
   else if (STATE.page==='settings') { main.innerHTML = pageSettings(me); wireSettings(me); }
   else if (STATE.page==='account') {main.innerHTML = pageAccount(me);if(me.candidate?.mode==='APEX4_NATIVE_BASKET')wireSettings(me);}
   wireDashboardControls();
@@ -568,10 +569,10 @@ function nativeMarketCard(c){
  +'<div class="apx-quote"><strong>'+esc(live?nativePrice(q.bid):'—')+'</strong><span class="apx-kicker">'+(live?'Broker bid':'Awaiting quote')+'</span></div>'
  +'<div class="apx-evidence"><div><small class="apx-kicker">BUY evidence</small><strong class="apx-buy">'+esc(b.buyScore??'—')+'</strong></div><div><small class="apx-kicker">SELL evidence</small><strong class="apx-sell">'+esc(b.sellScore??'—')+'</strong></div></div>'
  +'<details style="margin-top:9px"><summary>Market analysis</summary><p class="apx-muted">'+esc(b.diagnostic||'Waiting for market data. Evidence scores are not win probabilities.')+'</p></details>'
- +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>'+esc('XauCloud · all market hours')+'</p></div><span class="apx-status">'+esc(nativePublicOutlookLabel(c.outlookKnowledge))+'</span></div></section>';
+ +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>'+'XauCloud · STRONG signals only'+'</p></div><span class="apx-status">'+esc(nativePublicOutlookLabel(c.outlookKnowledge))+'</span></div></section>';
 }
 function nativePublicOutlookLabel(k){
- const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable'};
+ const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry'};
  return labels[k?.status]||'Waiting for XauCloud';
 }
 function nativeHome(me){
@@ -1510,6 +1511,6 @@ function renderAdminLicenses(licenses,release){
 boot();
 })();
 </script>
-  <script src="/notifications-ui.js" defer></script>
+  <script src="/notifications-ui.js?v=v4-alerts-20261130" defer></script>
 </body>
 </html>

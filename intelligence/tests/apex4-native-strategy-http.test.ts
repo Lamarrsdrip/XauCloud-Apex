@@ -53,6 +53,21 @@ test('native strategy is license scoped, persisted and acknowledged by terminal 
  const {strategy,...old}=b;
  assert.equal(await (await post(terminal,old)).text(),'NONE|NOT_ARMED');
 
+ // Authenticated inbox works with native terminal activity, not just legacy events.
+ const inbox=base+'/api/notifications/inbox';
+ assert.equal((await fetch(inbox)).status,401);
+ const firstState={...b,environment:'DEMO',broker:'test-broker'};
+ await post(terminal,firstState);
+ const filled={...firstState,basketActive:true,side:-1,anchor:3673,target:3668,positions:1,orders:1};
+ await post(terminal,filled);
+ let items=[];
+ for(let i=0;i<30;i++){
+  const result=await fetch(inbox,{headers:{cookie}});assert.equal(result.status,200);
+  items=(await result.json()).items;
+  if(items.some(x=>x.title==='Apex position opened'))break;
+  await new Promise(resolve=>setTimeout(resolve,20));
+ }
+ assert.ok(items.some(x=>x.title==='Apex position opened'&&x.body.includes('MT5 reports 1')));
  const releaseRoute=base+'/api/admin/release';
  const admin={authorization:'Bearer '+adminToken,'content-type':'application/json'};
  const pending=(await (await fetch(releaseRoute,{headers:admin})).json()).release;

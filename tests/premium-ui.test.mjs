@@ -119,3 +119,29 @@ test('command desk places balances before intelligence and keeps execution separ
 });
 
 test('Apex AI settings omit internal token usage explanation',()=>{assert.ok(!astra.includes('Only chat and explicit connection tests may consume API tokens.'));});
+
+test('native market analysis stays on Trades and does not render on Home',()=>{
+ const {app}=browserFunctions();
+ const analysis={schema:'APEX_NATIVE_ANALYSIS_V1',engine:{scanning:true,fresh:true,state:'SCANNED',text:'Analyzing. Scan included.',observedAt:'2026-11-30T18:00:00Z',quoteAt:'2026-11-30T18:00:00Z',analysisClock:'No separate analysis clock.',eaVersion:'4.110'},
+  meaning:'Evidence weights, not probabilities.',checklistSent:false,weights:[{label:'H1 trend agrees',points:2,observed:false}],missing:['Numeric M1 momentum'],
+  buy:{side:'BUY',score:0,scoreState:'MEASURED_ZERO',headline:'Measured zero',detail:'No weights were added.',classroom:'DEVELOPING',classroomMeaning:'A correction is measurable, but it is not an entry.',conditions:['Classroom returned before weights.']},
+  sell:{side:'SELL',score:null,scoreState:'NOT_SCANNED',headline:'Not scanned',detail:'Not a measured zero.',classroom:null,conditions:[]},
+  market:{trend:null,trendNote:'Trend was not in this packet.',momentumNote:'Numeric M1 momentum was not sent.',pullbacks:['DEVELOPING']},
+  outlook:{name:'Hourly Outlook',state:'SKIPPED',why:'The published Outlook is STANDARD. Only STRONG can enter.',signal:null},
+  pullback:{name:'Pullbacks',state:'SKIPPED',why:'Neither side qualified.',executionNote:null},
+  rawDiagnostic:'BUY classroom: DEVELOPING | SELL classroom: ',errors:['The diagnostic is 200 characters, which is the terminal limit.']};
+ const me={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',fresh:true,strategy:'BOTH',basket:{active:false,currency:'USD',equity:1000,balance:1000,freeMargin:800,floatingPL:0},marketAnalysis:analysis},control:{desired:{armed:true},applied:{inSync:true}}};
+ const home=app.pageDashboard(me),trades=app.pageCampaigns(me);
+ assert.doesNotMatch(home,/Market analysis/);
+ assert.match(home,/Trading strategies/);
+ assert.match(trades,/Market analysis/);
+ assert.match(trades,/Measured zero/);
+ assert.match(trades,/Not scanned/);
+ assert.match(trades,/DEVELOPING/);
+ assert.match(trades,/not an entry/);
+ assert.match(trades,/Hourly Outlook/);
+ assert.match(trades,/Pullbacks/);
+ assert.match(trades,/not observed in this packet/);
+ assert.doesNotMatch(trades,/id="apx-outlook-toggle"/);
+ assert.match(app.pageCampaigns({...me,candidate:{mode:'APEX4_NATIVE_BASKET',fresh:false,basket:null}}),/Nothing is inferred/);
+});

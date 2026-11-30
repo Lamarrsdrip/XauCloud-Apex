@@ -12,6 +12,7 @@ import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
 import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
 import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
+import { explainNativeMarket } from './intelligence/apex4-market-analysis.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST=JSON.parse(fsSync.readFileSync(path.join(__dirname,'version.json'),'utf8'));
@@ -1173,10 +1174,13 @@ async function buildMe(key){
   const nativePreview=APEX4_NATIVE_PREVIEW;
   const native=lic?.nativeBasket;
   const nativeFresh=!!native&&Date.now()-native.observedAt<=8000&&Date.now()>=native.observedAt;
+  const outlookKnowledge=nativePreview?{source:'XAUCLOUD_PUBLIC_OUTLOOK',...(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null})}:null;
+  const nativeMode=nativePreview?nativeStrategy(lic?.nativeStrategy):null;
+  const marketAnalysis=nativePreview?explainNativeMarket({basket:native||null,fresh:nativeFresh,strategy:nativeMode,outlook:outlookKnowledge,armed:cfg.armed===true,blockedReason:nativeControlState(nativeFresh?native:null,cfg.armed===true,nativeMode).blockedReason}):null;
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
-    strategy:nativeStrategy(lic?.nativeStrategy),appliedStrategy:nativeFresh?native.strategy:null,
+    strategy:nativeMode,appliedStrategy:nativeFresh?native.strategy:null,
     fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
-    outlookKnowledge:{source:'XAUCLOUD_PUBLIC_OUTLOOK',...(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null})},
+    outlookKnowledge,marketAnalysis,
     execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
   const base={key,status,account:lic?.account||null,lastAccount:lic?.lastAccount||null,
@@ -1358,7 +1362,7 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-public-outlook-alerts-20261130',link:'command-center-style'});
+        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style'});
 
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
     // Pullbacks remain local; no independent Outlook regrading.

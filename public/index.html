@@ -221,6 +221,7 @@ button{cursor:pointer}
 
 <style>
 .apx-work{display:grid;gap:12px;max-width:1080px;margin:0 auto}.apx-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.apx-head h1{font-size:26px;letter-spacing:-.045em;margin:0}.apx-head p{font-size:12px;color:var(--text-muted,#9da9b8);margin:4px 0 0}.apx-panel{background:linear-gradient(135deg,#171f29,#121922);border:1px solid #2b3542;border-radius:15px;padding:14px;min-width:0}.apx-panel h2{font-size:15px;letter-spacing:-.02em;margin:0 0 12px}.apx-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.apx-kicker{font-size:11px;color:#aeb9c8;letter-spacing:.02em}.apx-number{font-size:32px;line-height:1.2;font-weight:730;letter-spacing:-.055em;margin-top:5px;font-variant-numeric:tabular-nums}.apx-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:15px;padding-top:12px;border-top:1px solid #303a46}.apx-metric{min-width:0}.apx-metric small{display:block;color:#aeb9c8;font-size:11px;margin-bottom:4px}.apx-metric strong{font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.apx-line{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;border-top:1px solid #303a46;padding:9px 0}.apx-line:first-of-type{border-top:0}.apx-line strong{font-size:13px}.apx-line p{font-size:11px;color:#aeb9c8;margin:3px 0 0;line-height:1.35}.apx-line .switch{flex-shrink:0}.apx-muted{color:#aeb9c8;font-size:12px;line-height:1.45;margin:8px 0 0}.apx-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}.apx-action{font-size:12px;font-weight:650;color:#e7c58b;background:#e7c58b10;border:1px solid #e7c58b35;border-radius:8px;padding:8px 10px;text-decoration:none;white-space:nowrap;cursor:pointer}.apx-chip{font-size:11px;color:#b9c4d1;border:1px solid #384451;border-radius:6px;padding:4px 7px;white-space:nowrap}.apx-buy{color:#52d7a2}.apx-sell{color:#f48686}.apx-quote{display:flex;align-items:baseline;gap:8px;margin:4px 0 12px}.apx-quote strong{font-size:23px;letter-spacing:-.04em}.apx-evidence{display:grid;grid-template-columns:1fr 1fr;gap:8px}.apx-evidence>div{border:1px solid #303a46;border-radius:9px;padding:10px}.apx-evidence strong{font-size:19px;display:block;margin-top:4px}.apx-empty{padding:8px 0 4px;color:#b4bfcb;font-size:13px}.apx-license{display:flex;align-items:center;gap:8px;margin:8px 0}.apx-license code{min-width:0;flex:1;overflow-wrap:anywhere;font-size:12px;color:#e7c58b}.apx-panel details summary{cursor:pointer;font-size:13px;font-weight:650;padding:7px 0}.apx-panel ol{padding-left:20px;font-size:13px;line-height:1.65;color:#b4bfcb}.apx-panel .field{margin:12px 0}.apx-panel .field input{width:100%}.apx-work .card{margin:0}.apx-offline{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #3b424b;border-radius:10px;font-size:12px;color:#b7c1ce;background:#171e26}.apx-status{font-size:12px;color:#b5c1ce}.apx-trade-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.apx-work button:disabled{opacity:.5}.apx-work .switch{margin:0}.apx-compact .row{padding:9px 0}.apx-compact .row:last-child{border-bottom:0}
+.apx-analysis h2{margin:0}.apx-strat{border:1px solid #303a46;border-radius:10px;padding:10px;min-width:0}.apx-strat strong{display:block;margin:4px 0;font-size:14px;letter-spacing:-.02em}.apx-strat p,.apx-analysis li{margin:0;font-size:12px;line-height:1.45;color:#c5d0dc}.apx-error{color:#f0b4b4;font-size:12px;line-height:1.45;margin:8px 0 0}.apx-analysis details{border-top:1px solid #303a46}.apx-analysis ul{margin:6px 0 0;padding-left:18px}.apx-chip.ok{color:#b7ebcf;border-color:#2f6b52}.apx-chip.wait{color:#ead7a4;border-color:#6d5a32}.apx-chip.bad{color:#f0b4b4;border-color:#6d3a3a}.apx-analysis .apx-evidence{margin-top:10px}
 @media(max-width:640px){.apx-grid{grid-template-columns:1fr}.apx-work{gap:10px}.apx-panel{padding:13px}.apx-head h1{font-size:24px}.apx-number{font-size:29px}.apx-metric strong{font-size:14px}.apx-line strong{font-size:13px}.apx-head{margin-bottom:2px}}
 </style>
 </head>
@@ -563,24 +564,45 @@ function nativeBasketCard(c){
  +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
  +'</section>';
 }
-const nativePullbackDiagnostics={
- WAITING_M10:'Waiting for fresh M10 evidence',MARKET_DATA_UNAVAILABLE:'Waiting for broker market data',
- CONFLICTING_PULLBACKS:'Buy and sell evidence conflict',EPISODE_ALREADY_EXECUTED:'This pullback already executed',
- PULLBACK_DISABLED:'Pullback execution is disabled',DASHBOARD_STOPPED:'Auto trading is paused in the dashboard',
- AUTHORIZATION_UNAVAILABLE:'Waiting for Apex authorization',TERMINAL_TRADE_DISABLED:'Trading is disabled in MT5',
- EXISTING_EXPOSURE:'Existing exposure blocks a new pullback basket',INVALID_VOLUME:'Broker volume requirements prevented entry',
- TARGET_PASSED:'The quote passed the basket target before entry',STATE_SAVE_FAILED:'MT5 could not save basket state',
- BROKER_REJECTED:'The broker rejected the pullback entry',BROKER_MARGIN_OR_VOLUME:'Broker margin or volume rules prevented entry',
- ENTRY_UNCERTAIN:'MT5 has not confirmed the pullback order',ENTRY_FILLED:'Pullback entry filled'
-};
-function nativeMarketCard(c){
- var b=c.basket||{},q=b.quote,live=c.fresh&&q&&Date.now()-q.atMs<=10000,pullback=c.fresh&&nativePullbackDiagnostics[b.pullbackDiagnostic];
- return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Gold · XAUUSD</h2><a class="apx-action" href="#ai">Ask AI ↗</a></div>'
- +'<div class="apx-quote"><strong>'+esc(live?nativePrice(q.bid):'—')+'</strong><span class="apx-kicker">'+(live?'Broker bid':'Awaiting quote')+'</span></div>'
- +'<div class="apx-evidence"><div><small class="apx-kicker">BUY evidence</small><strong class="apx-buy">'+esc(b.buyScore??'—')+'</strong></div><div><small class="apx-kicker">SELL evidence</small><strong class="apx-sell">'+esc(b.sellScore??'—')+'</strong></div></div>'
- +(pullback?'<div class="apx-line"><strong>Pullbacks</strong><span class="apx-status">'+esc(pullback)+'</span></div>':'')
- +'<details style="margin-top:9px"><summary>Market analysis</summary><p class="apx-muted">'+esc(b.diagnostic||'Waiting for market data. Evidence scores are not win probabilities.')+'</p></details>'
- +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>'+'XauCloud · STRONG signals only'+'</p></div><span class="apx-status">'+esc(nativePublicOutlookLabel(c.outlookKnowledge))+'</span></div></section>';
+function nativeAnalysisCard(c){
+ var a=c&&c.marketAnalysis;
+ if(!a)return '<section class="apx-panel apx-analysis" aria-label="Market analysis"><div class="apx-trade-title"><h2>Market analysis</h2></div><p class="apx-error">Market analysis was not included in this session. Nothing is inferred.</p></section>';
+ var tone=a.engine.scanning?'ok':a.engine.fresh?'wait':'bad';
+ var label=a.engine.scanning?'Analyzing':a.engine.state==='STALE'?'Stale':a.engine.state==='OFFLINE'?'Offline':a.engine.state==='WAITING'?'Waiting':a.engine.state==='LIVE_BASKET'?'Basket open':'Connected';
+ function clock(v){return v?fmtDate(v)+' · '+fmtAgo(v):'—';}
+ function trendWord(n){return n===1?'up':n===-1?'down':n===0?'flat':'unrecognized';}
+ function scoreCell(s){
+  var shown=s.scoreState==='MEASURED'||s.scoreState==='MEASURED_ZERO'||s.scoreState==='UNCONFIRMED'?String(s.score):'—';
+  return '<div><small class="apx-kicker">'+esc(s.side)+' evidence</small><strong class="'+(s.side==='BUY'?'apx-buy':'apx-sell')+'">'+esc(shown)+'</strong><span class="apx-kicker">'+esc(s.headline)+(s.classroom?' · '+s.classroom.replace(/_/g,' '):'')+'</span></div>';
+ }
+ function strat(s){
+  var extra=s.signal&&Number.isFinite(Number(s.signal.entry))?'<p>'+esc(s.signal.side+' · entry '+Number(s.signal.entry).toFixed(2))+'</p>':'';
+  var note=s.executionNote&&s.executionNote!==s.why?'<p>Last execution note: '+esc(s.executionNote)+'</p>':'';
+  return '<article class="apx-strat"><small class="apx-kicker">'+esc(s.name)+'</small><strong>'+esc(String(s.state||'').replace(/_/g,' '))+'</strong><p>'+esc(s.why)+'</p>'+extra+note+'</article>';
+ }
+ function sideDetail(s){
+  var rows=(s.conditions||[]).map(function(x){return '<li>'+esc(x)+'</li>';}).join('');
+  var parts=[];
+  if(s.detail)parts.push(s.detail);
+  if(s.classroomMeaning&&s.classroomMeaning!==s.detail)parts.push(s.classroomMeaning);
+  return '<details><summary>'+esc(s.side)+' · '+esc(s.headline)+'</summary>'+parts.map(function(p){return '<p>'+esc(p)+'</p>';}).join('')+(rows?'<ul>'+rows+'</ul>':'')+'</details>';
+ }
+ var trend=a.market&&a.market.trend?('H1 '+trendWord(a.market.trend.h1)+' · M15 '+trendWord(a.market.trend.m15)+' · M5 '+trendWord(a.market.trend.m5)):(a.market&&a.market.trendNote)||'—';
+ var pullbacks=a.market&&a.market.pullbacks&&a.market.pullbacks.length?a.market.pullbacks.map(function(x){return x.replace(/_/g,' ');}).join(', '):'None in this packet';
+ var errors=(a.errors||[]).map(function(x){return '<p class="apx-error">'+esc(x)+'</p>';}).join('');
+ var weights=(a.weights||[]).map(function(w){return '<li>'+esc(w.label)+' · '+esc(w.points)+(w.observed?'':' · not observed in this packet')+'</li>';}).join('');
+ return '<section class="apx-panel apx-analysis" aria-label="Market analysis"><div class="apx-trade-title"><h2>Market analysis</h2><span class="apx-chip '+tone+'">'+esc(label)+'</span></div>'
+  +'<p class="apx-muted">'+esc(a.engine.text)+'</p>'
+  +'<p class="apx-muted">Telemetry '+esc(clock(a.engine.observedAt))+' · Quote '+esc(clock(a.engine.quoteAt))+(a.engine.eaVersion?' · EA '+esc(a.engine.eaVersion):'')+'</p>'
+  +'<p class="apx-muted">'+esc(a.engine.analysisClock)+'</p>'
+  +errors
+  +'<div class="apx-grid">'+strat(a.outlook)+strat(a.pullback)+'</div>'
+  +'<div class="apx-evidence">'+scoreCell(a.buy)+scoreCell(a.sell)+'</div>'
+  +'<p class="apx-muted apx-score-note">'+esc(a.meaning)+'</p>'
+  +sideDetail(a.buy)+sideDetail(a.sell)
+  +'<details><summary>Trend, momentum and pullback</summary><p>Trend: '+esc(trend)+'</p><p>'+esc(a.market&&a.market.momentumNote||'')+'</p><p>Classroom stages: '+esc(pullbacks)+'</p></details>'
+  +'<details><summary>How points are assigned</summary><p>The terminal does not send which weights fired. These are the engine rules, not this scan.</p><ul>'+weights+'</ul><p>Also not sent: '+esc((a.missing||[]).join('; '))+'.</p></details>'
+  +'<details><summary>Terminal diagnostic</summary><p>'+esc(a.rawDiagnostic||'No diagnostic string in this packet.')+'</p></details></section>';
 }
 function nativePublicOutlookLabel(k){
  const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry'};
@@ -591,7 +613,7 @@ function nativeHome(me){
  return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(live?'MT5 connected':'MT5 offline'))
  +(!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
  +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
- +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div>'+nativeMarketCard(c)+'</div>';
+ +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeSetup(me,showDownload){
  var lic=me.license||{},c=me.candidate||{},release=me.release||{};
@@ -962,7 +984,7 @@ function wireDashboardControls(){
 
 // ---------- Campaigns ----------
 function pageCampaigns(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Trades','Open Gold positions')+nativeBasketCard(me.candidate)+'<section class="apx-panel"><h2>Execution details</h2><div class="apx-line"><span>Total volume</span><strong>'+esc(nativePrice(me.candidate.basket?.basketLots))+'</strong></div><div class="apx-line"><span>Last filled lot</span><strong>'+esc(nativePrice(me.candidate.basket?.lastFillVolume))+'</strong></div><div class="apx-line"><span>Accepted orders</span><strong>'+esc(me.candidate.basket?.orders??'—')+'</strong></div><p class="apx-muted">Individual deal history is available in MetaTrader.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Trades','Positions and market analysis')+nativeBasketCard(me.candidate)+nativeAnalysisCard(me.candidate)+'<section class="apx-panel"><h2>Execution details</h2><div class="apx-line"><span>Total volume</span><strong>'+esc(nativePrice(me.candidate.basket?.basketLots))+'</strong></div><div class="apx-line"><span>Last filled lot</span><strong>'+esc(nativePrice(me.candidate.basket?.lastFillVolume))+'</strong></div><div class="apx-line"><span>Accepted orders</span><strong>'+esc(me.candidate.basket?.orders??'—')+'</strong></div><p class="apx-muted">Individual deal history is available in MetaTrader.</p></section></div>';
 
   var html='<div class="desk-page-head"><div><span class="overview-eyebrow">WORKSPACE / EXECUTION</span><h1 class="page-title">Trades</h1><p>Active positions and campaign management.</p></div><a class="btn btn-ghost desk-action" href="#history">Trade history ↗</a></div>';
   if(!me.dataAvailable)return html+dataUnavailableCard(me);

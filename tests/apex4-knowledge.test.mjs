@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {outlookKnowledgeStatus,loadOutlookKnowledge} from '../intelligence/apex4-knowledge.mjs';
+
+test('Outlook calibration reports real failures and recovers from atomic replacement',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'apex-knowledge-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'apex4-knowledge.json'),env={DATA_DIR:dir},now=Date.now();
+ const reason=async()=> (await outlookKnowledgeStatus(env,now)).reason;
+ assert.equal((await outlookKnowledgeStatus({},now)).reason,'NOT_CONFIGURED');
+ assert.equal(await reason(),'FILE_MISSING');
+ await fs.writeFile(file,'{');
+ assert.equal(await reason(),'INVALID_KNOWLEDGE');
+ const k={version:'APEX4_XAUCLOUD_DETERMINISTIC_V1',dataThrough:now-1000,rules:[],history:{STRONG:{signals:0},STANDARD:{signals:1},WEAK:{signals:1}},hours:[],pullbacks:[]};
+ const write=async v=>{await fs.writeFile(file+'.tmp',JSON.stringify(v));await fs.rename(file+'.tmp',file);};
+ await write(k);
+ assert.equal(await reason(),'NO_RULES');
+ k.rules=[{feature:'session',bucket:'ASIA',good:true,train:{mean_r:0.2},validation:{mean_r:0.1}}];
+ await write(k);assert.equal(await reason(),'NO_STRONG_CASES');
+ k.history.STRONG.signals=12;
+ await write(k);
+ assert.equal((await outlookKnowledgeStatus(env,now)).status,'CALIBRATED_RULES_AVAILABLE');
+ assert.equal((await outlookKnowledgeStatus(env,now)).strongCases,12);
+ assert.equal((await outlookKnowledgeStatus({APEX4_KNOWLEDGE_FILE:file+'.missing',DATA_DIR:dir},now)).reason,'FILE_MISSING');
+ await write({...k,dataThrough:now+1000});
+ assert.equal(await reason(),'FUTURE_KNOWLEDGE');
+ assert.equal((await loadOutlookKnowledge(env,now)).knowledge,null);
+ await write(k);
+ assert.equal(await reason(),null);
+ await fs.unlink(file);assert.equal(await reason(),'FILE_MISSING');
+});

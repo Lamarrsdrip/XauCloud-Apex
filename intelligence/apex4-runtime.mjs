@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
+import { loadOutlookKnowledge, outlookKnowledgeStatus } from './apex4-knowledge.mjs';
 import {normalizeBars,selectIndependentPlan,wire,independentNativeOutlook} from './apex4-engine.ts';
 import {buildEvidencePack} from './xaucloud/aiTraderBrain.ts';
 import { brainScope, createApexTradeBrain } from './apex4-trade-brain.mjs';
@@ -36,23 +37,9 @@ function withAccountLock(id,fn) {
  accountLocks.set(id,pending);
  return pending.finally(()=>{if(accountLocks.get(id)===pending)accountLocks.delete(id);});
 }
-let knowledgeCache=null,knowledgeMtime=0,loading=null;
 const idOf=brainScope;
 async function knowledge(){
- const file=process.env.APEX4_KNOWLEDGE_FILE;
- if(!file)return null;
- if(loading)return loading;
- loading=(async()=>{try{
-  const st=await fs.stat(file);
-  if(knowledgeCache&&st.mtimeMs===knowledgeMtime)return knowledgeCache;
-  if(st.size>20_000_000)throw Error('KNOWLEDGE_TOO_LARGE');
-  const k=JSON.parse(await fs.readFile(file,'utf8'));
-  if(k.version!=='APEX4_XAUCLOUD_DETERMINISTIC_V1'||!Number.isFinite(k.dataThrough)||!Array.isArray(k.rules)||!k.history||!Array.isArray(k.hours)||!Array.isArray(k.pullbacks))throw Error('INVALID_KNOWLEDGE');
-  knowledgeCache={ ...k, digest:crypto.createHash('sha256').update(JSON.stringify(k)).digest('hex') };
-  knowledgeMtime=st.mtimeMs;
-  return knowledgeCache;
- }catch{return null;}})();
- try{return await loading;}finally{loading=null;}
+ return (await loadOutlookKnowledge()).knowledge;
 }
 let educationCache = null;
 async function educationKnowledge() {
@@ -241,9 +228,7 @@ export async function nativeOutlookForBasket(key,account,input,now,hours){
 }
 
 export async function nativeOutlookKnowledgeStatus(){
- const k=await knowledge();
- const rules=k?.rules?.length??0,strongCases=k?.history?.STRONG?.signals??0;
- return {status:rules>0&&strongCases>0?'CALIBRATED_RULES_AVAILABLE':'OUTLOOK_GRADE_UNAVAILABLE',rules,strongCases,through:k?new Date(k.dataThrough).toISOString():null};
+ return outlookKnowledgeStatus();
 }
 
 const nativeChatObservations=new Map();

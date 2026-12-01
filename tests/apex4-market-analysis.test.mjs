@@ -18,7 +18,8 @@ test('a startup zero is not a measured zero',()=>{
   assert.equal(out.engine.scanning,false);
   assert.equal(out.outlook.state,'SKIPPED');
   assert.match(out.outlook.why,/not published/);
-  assert.equal(out.pullback.state,'SKIPPED');
+  assert.equal(out.pullback.state,'WAITING');
+  assert.match(out.pullback.why,/Outlook is decided separately/);
 });
 
 test('DEVELOPING is a genuine zero and is explained',()=>{
@@ -51,7 +52,8 @@ test('a weighted scan exposes only the measurements the terminal sent',()=>{
   assert.equal(out.sell.classroom,'STRUCTURE_BROKEN');
   assert.equal(out.pullback.state,'QUALIFIED');
   assert.match(out.pullback.why,/BUY/);
-  assert.match(out.pullback.why,/MARKET_DATA_UNAVAILABLE/);
+  assert.doesNotMatch(out.pullback.why,/MARKET_DATA_UNAVAILABLE/);
+  assert.equal(out.pullback.executionNote,null);
   assert.equal(out.outlook.state,'ELIGIBLE');
   assert.equal(out.weights.every(w=>w.observed===false),true);
 });

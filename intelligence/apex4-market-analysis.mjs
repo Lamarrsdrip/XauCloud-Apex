@@ -26,7 +26,7 @@ const CLASSROOM = Object.freeze({
 const OUTLOOK_WHY = Object.freeze({
   MARKET_CLOSED: 'XauCloud reports the market closed. No Outlook entry.',
   WAITING_FOR_PUBLIC_OUTLOOK: 'XauCloud has not published an Outlook for this hour.',
-  WAITING_FOR_GRADE: 'An Outlook exists but is not graded. Ungraded signals are not executed.',
+  WAITING_FOR_GRADE: 'This hour\'s Outlook is published. The historical grade is not on this packet yet, so Apex is not entering.',
   OUTLOOK_STANDARD: 'The published Outlook is STANDARD. Only STRONG can enter.',
   OUTLOOK_WEAK: 'The published Outlook is WEAK. Only STRONG can enter.',
   OUTLOOK_EXPIRED: 'The STRONG signal is outside its freshness window.',
@@ -183,8 +183,10 @@ function outlookDecision({strategy, armed, outlook, basket, fresh, blockedReason
 function pullbackDecision({strategy, armed, basket, fresh, blockedReason, conflict, qualified, scanned}){
   const enabled=strategy==='BOTH'||strategy==='PULLBACK';
   const code=basket?.pullbackDiagnostic||null;
-  const note=code?(PULLBACK_NOTE[code]||`Execution status ${code} was received and is not a known code.`):null;
-  const base={name:'Pullbacks', enabled, executionNote:note, executionCode:code};
+  const staleScan=scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE');
+  const liveCode=staleScan?null:code;
+  const note=liveCode?(PULLBACK_NOTE[liveCode]||`Execution status ${liveCode} was received and is not a known code.`):null;
+  const base={name:'Pullbacks', enabled, executionNote:note, executionCode:liveCode};
   if(!enabled)return {...base, enabled:false, state:'OFF', why:'Native pullbacks are switched off. Hourly Outlook is a separate path.'};
   if(!fresh)return {...base, state:'NOT_EXECUTING', why:'No fresh terminal packet, so pullback execution cannot be confirmed.'};
   if(basket?.active&&String(basket.entrySource||'').startsWith('NATIVE_XAUCLOUD_PULLBACK')){
@@ -199,11 +201,11 @@ function pullbackDecision({strategy, armed, basket, fresh, blockedReason, confli
   if(code==='ENTRY_FILLED')return {...base, state:'ENTERED', why:note};
   if(code&&ORDER_CODES.has(code)&&!(scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE')))
     return {...base, state:code==='CONFLICTING_PULLBACKS'?'SKIPPED':'BLOCKED', why:note};
-  if(!scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE'))return {...base, state:'BLOCKED', why:note};
-  const staleData=scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE')?` The terminal also still reports ${code}. It does not say which happened last.`:'';
-  if(conflict)return {...base, state:'SKIPPED', why:'Both sides qualified within one point of each other. The terminal skips both.'+staleData};
-  if(qualified)return {...base, state:'QUALIFIED', why:`The last scan qualified ${qualified}. No fill is confirmed in this packet.${staleData}`};
-  return {...base, state:'SKIPPED', why:'Neither side qualified. The score and classroom lines are the reason.'+staleData};
+  if(!scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE'))return {...base, state:'WAITING', why:note};
+  if(!scanned)return {...base, state:'WAITING', why:'Pullback scan has not finished. Hourly Outlook is decided separately.'};
+  if(conflict)return {...base, state:'SKIPPED', why:'Both sides qualified within one point of each other. The terminal skips both.'};
+  if(qualified)return {...base, state:'QUALIFIED', why:`The last scan qualified ${qualified}. No fill is confirmed in this packet.`};
+  return {...base, state:'SKIPPED', why:'Neither side qualified. The score and classroom lines are the reason.'};
 }
 
 function chosenSide(buy, sell, conflict){
@@ -271,7 +273,7 @@ export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', o
   else if(parts.kind==='WAITING'&&basket.pullbackDiagnostic==='WAITING_M10')engineText='Connected. The scan has not run because M10 evidence is not fresh.';
   else if(parts.kind==='WAITING'&&basket.pullbackDiagnostic==='MARKET_DATA_UNAVAILABLE')engineText='Connected, but market data was unavailable, so no scan was published.';
   else if(parts.kind==='WAITING')engineText='Connected. A BUY/SELL scan has not been published yet.';
-  else if(engineScanning)engineText='Analyzing. This packet includes a completed BUY and SELL scan and the terminal reported within 8 seconds.';
+  else if(engineScanning)engineText='Scan complete. BUY and SELL were both scored in this packet.';
   else engineText='The terminal is connected. This packet is not a completed two-sided scan.';
   const liveBasket=fresh?basket:null;
   return {
@@ -280,7 +282,7 @@ export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', o
       state:!basket?'OFFLINE':!fresh?'STALE':basket.active?'LIVE_BASKET':engineScanning?'SCANNED':parts.kind==='WAITING'?'WAITING':'LIVE',
       scanning:engineScanning, text:engineText, fresh:!!fresh,
       observedAt:iso(basket?.observedAt), quoteAt:iso(basket?.quote?.atMs),
-      analysisClock:'The terminal does not send a separate analysis timestamp. Telemetry time and quote time are the only clocks.',
+      analysisClock:'Times shown are the terminal report and the broker quote.',
       eaVersion:basket?.eaVersion||null,
     },
     meaning:'Evidence weights from the native pullback scan, not win probabilities. A side that reaches weighting can score 0–17. A pullback needs at least 6 before it can qualify. A displayed zero is a finished scan only when the state says Measured zero.',

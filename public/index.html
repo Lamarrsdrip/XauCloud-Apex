@@ -568,7 +568,7 @@ function nativeAnalysisCard(c){
  var a=c&&c.marketAnalysis;
  if(!a)return '<section class="apx-panel apx-analysis" aria-label="Market analysis"><div class="apx-trade-title"><h2>Market analysis</h2></div><p class="apx-error">Market analysis was not included in this session. Nothing is inferred.</p></section>';
  var tone=a.engine.scanning?'ok':a.engine.fresh?'wait':'bad';
- var label=a.engine.scanning?'Analyzing':a.engine.state==='STALE'?'Stale':a.engine.state==='OFFLINE'?'Offline':a.engine.state==='WAITING'?'Waiting':a.engine.state==='LIVE_BASKET'?'Basket open':'Connected';
+ var label=a.engine.state==='SCANNED'?'Scan complete':a.engine.state==='STALE'?'Stale':a.engine.state==='OFFLINE'?'Offline':a.engine.state==='WAITING'?'Waiting':a.engine.state==='LIVE_BASKET'?'Basket open':a.engine.fresh?'Connected':'Offline';
  function clock(v){return v?fmtDate(v)+' · '+fmtAgo(v):'—';}
  function trendWord(n){return n===1?'up':n===-1?'down':n===0?'flat':'unrecognized';}
  function scoreCell(s){
@@ -576,7 +576,8 @@ function nativeAnalysisCard(c){
   return '<div><small class="apx-kicker">'+esc(s.side)+' evidence</small><strong class="'+(s.side==='BUY'?'apx-buy':'apx-sell')+'">'+esc(shown)+'</strong><span class="apx-kicker">'+esc(s.headline)+(s.classroom?' · '+s.classroom.replace(/_/g,' '):'')+'</span></div>';
  }
  function strat(s){
-  var extra=s.signal&&Number.isFinite(Number(s.signal.entry))?'<p>'+esc(s.signal.side+' · entry '+Number(s.signal.entry).toFixed(2))+'</p>':'';
+  var grade=s.signal&&s.signal.grade?s.signal.grade+' ':'';
+  var extra=s.signal&&Number.isFinite(Number(s.signal.entry))?'<p>'+esc(grade+s.signal.side+' · entry '+Number(s.signal.entry).toFixed(2))+'</p>':'';
   var note=s.executionNote&&s.executionNote!==s.why?'<p>Last execution note: '+esc(s.executionNote)+'</p>':'';
   return '<article class="apx-strat"><small class="apx-kicker">'+esc(s.name)+'</small><strong>'+esc(String(s.state||'').replace(/_/g,' '))+'</strong><p>'+esc(s.why)+'</p>'+extra+note+'</article>';
  }

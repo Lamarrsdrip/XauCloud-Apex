@@ -68,9 +68,20 @@ test('strategy wire never provides an Outlook plan in pullback-only or paused mo
  assert.equal(nativeStrategy('bad'),'PULLBACK');
  assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal}),'NONE|ARMED_NO_PLAN|PULLBACK');
  assert.equal(nativeStrategyWire({armed:false,strategy:'BOTH',plan,signal}),'NONE|NOT_ARMED|BOTH');
- assert.equal(nativeStrategyWire({armed:true,strategy:'BOTH',plan,signal}),['NATIVE','a','BUY',3700,3705,at/1000,at/1000+25,'BOTH'].join('|'));
- assert.equal(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan,signal}).split('|').at(-1),'OUTLOOK');
+ assert.equal(nativeStrategyWire({armed:true,strategy:'BOTH',plan,signal,now:at}),['NATIVE','a','BUY',3700,3705,at/1000,at/1000+25,'BOTH'].join('|'));
+ assert.equal(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan,signal,now:at}).split('|').at(-1),'OUTLOOK');
  assert.throws(()=>nativeStrategyWire({armed:true,strategy:'bad'}),/INVALID_NATIVE_STRATEGY/);
+});
+
+test('live STRONG wire closes at 21:00 UTC and does not deliver a restricted signal at midnight',()=>{
+ const makeSignal=(iso)=>({id:'strong',side:'BUY',entry:3700,grade:'STRONG',status:'ACTIONABLE',publishedAt:Date.parse(iso),expiresAt:Date.parse(iso)+60_000});
+ const wire=(iso,now)=>{const signal=makeSignal(iso);return nativeStrategyWire({armed:true,strategy:'BOTH',plan:canonicalStrongBasket(signal,[0,1,21,22],now),signal,now});};
+ const start=Date.parse('2026-12-01T21:00:00Z'),end=Date.parse('2026-12-02T00:00:00Z');
+ assert.match(wire('2026-12-01T20:59:59Z',start-1),/^NATIVE\|/);
+ assert.equal(wire('2026-12-01T20:59:59Z',start),'NONE|ARMED_NO_PLAN|BOTH');
+ assert.equal(wire('2026-12-01T23:59:59Z',end-1),'NONE|ARMED_NO_PLAN|BOTH');
+ assert.equal(wire('2026-12-01T23:59:59Z',end),'NONE|ARMED_NO_PLAN|BOTH');
+ assert.match(wire('2026-12-02T00:00:00Z',end),/^NATIVE\|/);
 });
 test('native quote and strategy acknowledgment are validated rather than inferred',()=>{
  const at=Date.now();

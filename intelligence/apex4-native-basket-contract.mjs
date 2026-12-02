@@ -84,10 +84,11 @@ export function nativeBasketStatus(input,now,armed){
 export const NATIVE_STRATEGIES=Object.freeze(['OUTLOOK','BOTH','PULLBACK','OFF']);
 export const NATIVE_ACCOUNT_MODES=Object.freeze(['REAL','DEMO']);
 export function nativeStrategy(value,fallback='PULLBACK'){return value==null?'BOTH':NATIVE_STRATEGIES.includes(value)?value:fallback;}
-export function nativeStrategyWire({armed,strategy,plan,signal}){
+export function nativeStrategyWire({armed,strategy,plan,signal,now=Date.now()}){
  if(!NATIVE_STRATEGIES.includes(strategy))throw Error('INVALID_NATIVE_STRATEGY');
  if(!armed)return 'NONE|NOT_ARMED|'+strategy;
- if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal)return 'NONE|ARMED_NO_PLAN|'+strategy;
+ if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal||
+    new Date(now).getUTCHours()>=21||new Date(signal.publishedAt).getUTCHours()>=21)return 'NONE|ARMED_NO_PLAN|'+strategy;
  return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|');
 }
 

@@ -42,7 +42,7 @@ test('production authorization survives temporary failures within its lease and 
   assert.match(source, /apexLastControlAck=GetTickCount64\(\);/);
   assert.match(source, /status==401\|\|status==403\|\|line=="NONE\|CANDIDATE_DISABLED"\|\|line=="NONE\|NOT_ARMED"[\s\S]*?apexDemoArmed=false;apexLastControlAck=0;return;\n   \}[\s\S]*?if\(status!=200\)return;/);
   assert.match(source, /if\(!ApexAcknowledgeControl\(false,parts\[2\]\)\)/);
-  assert.match(source, /if\(volume<=0\).*?\n   if\(!ApexBasketCanStart\(\)\)/);
+  assert.match(source, /if\(volume<=0\).*?\n   if\(!ApexBasketCanStart\(\)\|\|ApexEntryWindowClosed\(ApexEntryUtcNow\(\)\)\)/);
 });
 
 test('production keeps local pullbacks independent of polling and checks the mode after scoring', async () => {
@@ -63,5 +63,14 @@ test('production polls Outlook in BOTH or OUTLOOK with a fresh control grant and
   assert.match(source, /parts\[7\]!=ApexStrategyName\(\)\|\|!ApexBasketCanStart\(\)\|\|!ApexOutlookOn\(\)/);
   assert.match(source, /at<=apexLastOutlookAt\|\|at>utc\|\|utc>=expires\|\|utc-at>60/);
   assert.ok(source.includes('ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"+parts[1]);'));
-  assert.match(source, /const eaVersion = '4\.114';/);
+  assert.match(source, /const eaVersion = '4\.115';/);
+});
+
+test('production guards basket starts and adds while keeping basket closes and telemetry active', async () => {
+  const source = await adapter();
+  assert.match(source, /utc%86400>=21\*3600/);
+  assert.match(source, /return episode-brokerOffset<utc-utc%86400/);
+  assert.match(source, /ApexBasketClose\(\);return;[\s\S]*?if\(!ApexBasketCanStart\(\)\|\|ApexEntryWindowClosed\(ApexEntryUtcNow\(\)\)\)/);
+  assert.match(source, /ApexEntryWindowClosed\(utc\)\|\|ApexEntryWindowClosed\(\(datetime\)at\)/);
+  assert.match(source, /ApexCancelClosedWindowPendingEntries\(\);\\n   ApexBasketPoll\(\);/);
 });

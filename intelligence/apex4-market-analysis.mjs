@@ -48,6 +48,8 @@ const PULLBACK_NOTE = Object.freeze({
   PULLBACK_DISABLED: 'Pullback execution is switched off.',
   DASHBOARD_STOPPED: 'Auto trading is paused.',
   AUTHORIZATION_UNAVAILABLE: 'Terminal authorization is missing or older than the control window.',
+  OWNER_ENTRY_WINDOW_CLOSED: 'New entries are paused from 21:00 to 00:00 UTC.',
+  OWNER_ENTRY_WINDOW_SIGNAL_EXPIRED: 'This pullback carried over from the previous UTC trading date and has expired.',
   TERMINAL_TRADE_DISABLED: 'Algo Trading or Apex execution is off in MT5.',
   EXISTING_EXPOSURE: 'Existing exposure blocks a new pullback basket.',
   INVALID_VOLUME: 'Broker volume rules blocked the order.',

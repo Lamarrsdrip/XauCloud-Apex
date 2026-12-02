@@ -22,7 +22,7 @@ export const baseline = Object.freeze({
 });
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const eaVersion = '4.114';
+const eaVersion = '4.115';
 
 function replaceOnce(source, before, after) {
   const parts = source.split(before);
@@ -100,6 +100,42 @@ export function adaptVerifiedBaseline(files) {
 bool ApexTerminalPermissions(){return InpApexExecution&&(bool)TerminalInfoInteger(TERMINAL_CONNECTED)&&(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&(bool)MQLInfoInteger(MQL_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_ALLOWED)&&(bool)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);}
 bool ApexControlFresh(){return apexLastControlAck>0&&GetTickCount64()-apexLastControlAck<=APEX_CONTROL_TTL_MS;}
 bool ApexBasketCanStart(){return ApexBasketAllowed()&&(ApexBasketTesterOnly()||(ApexTerminalPermissions()&&apexDemoArmed&&ApexControlFresh()));}
+datetime ApexEntryUtcNow()
+{
+   return ApexBasketTesterOnly()?TimeCurrent()-InpApexReplayBrokerUtcOffsetMinutes*60:TimeGMT();
+}
+bool ApexEntryWindowClosed(const datetime utc)
+{
+   return utc<=0||utc%86400>=21*3600;
+}
+bool ApexPullbackEpisodeExpired(const datetime episode,const datetime utc)
+{
+   datetime brokerNow=ApexBasketTesterOnly()?TimeCurrent():TimeTradeServer();
+   if(episode<=0||brokerNow<=0||utc<=0)return true;
+   long brokerOffset=(long)MathRound((brokerNow-utc)/60.0)*60;
+   // The detector looks back at most 90 minutes. Any episode crossing UTC
+   // midnight was already in scope during the three-hour closure.
+   return episode-brokerOffset<utc-utc%86400;
+}
+void ApexCancelClosedWindowPendingEntries()
+{
+   if(!ApexEntryWindowClosed(ApexEntryUtcNow()))return;
+   static ulong lastCheck=0;
+   ulong now=GetTickCount64();
+   if(lastCheck>0&&now-lastCheck<1000)return;
+   lastCheck=now;
+   for(int i=OrdersTotal()-1;i>=0;i--)
+   {
+      ulong ticket=OrderGetTicket(i);
+      if(ticket==0||OrderGetInteger(ORDER_MAGIC)!=InpApexBasketMagic||OrderGetString(ORDER_SYMBOL)!=_Symbol)continue;
+      ENUM_ORDER_TYPE type=(ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+      if(type!=ORDER_TYPE_BUY_LIMIT&&type!=ORDER_TYPE_SELL_LIMIT&&
+         type!=ORDER_TYPE_BUY_STOP&&type!=ORDER_TYPE_SELL_STOP&&
+         type!=ORDER_TYPE_BUY_STOP_LIMIT&&type!=ORDER_TYPE_SELL_STOP_LIMIT)continue;
+      if(!apexNativeTrade.OrderDelete(ticket)||apexNativeTrade.ResultRetcode()!=TRADE_RETCODE_DONE)
+         Print("APEX_OWNER_PENDING_CANCEL_FAILED ticket=",ticket," ret=",apexNativeTrade.ResultRetcode());
+   }
+}
 bool ApexAcknowledgeControl(const bool armed,const string mode)
 {
    string previous=ApexStrategyName();
@@ -121,6 +157,7 @@ void ApexPullbackDiagnostic(const string reason,const long episode=0)
 }
 string ApexPullbackAuthorizationBlock()
 {
+   if(ApexEntryWindowClosed(ApexEntryUtcNow()))return "OWNER_ENTRY_WINDOW_CLOSED";
    if(ApexBasketTesterOnly())return "";
    if(!ApexPullbacksOn())return "PULLBACK_DISABLED";
    if(!ApexTerminalPermissions())return "TERMINAL_TRADE_DISABLED";
@@ -161,7 +198,7 @@ string ApexPullbackAuthorizationBlock()
    ApexBasketConsiderNative();`, String.raw`   ApexBasketReplayTick();
    if(apexBasketSide!=0) return;
    ApexBasketConsiderNative();`);
-  source = replaceOnce(source, '   ApexBasketLiveOutlookTick();', '   ApexBasketPoll();');
+  source = replaceOnce(source, '   ApexBasketLiveOutlookTick();', '   ApexCancelClosedWindowPendingEntries();\n   ApexBasketPoll();');
 
   engine = replaceOnce(engine, 'void ApexBasketLiveOutlookTick()', 'void ApexBasketPoll()');
   engine = replaceOnce(engine, String.raw`   // Synchronous HTTP must not interrupt the rapid fill loop. Once the
@@ -226,10 +263,14 @@ string ApexPullbackAuthorizationBlock()
    utc=(long)TimeGMT();
    if(!MathIsValidNumber(anchor)||!MathIsValidNumber(target)||anchor<=5||
       MathAbs(target-anchor-side*5.0)>0.000001||at<=apexLastOutlookAt||at>utc||utc>=expires||utc-at>60)return;
+   if(ApexEntryWindowClosed(utc)||ApexEntryWindowClosed((datetime)at))return;
    long previousOutlookAt=apexLastOutlookAt;
    apexLastOutlookAt=at;
    if(!ApexBasketSave()){apexLastOutlookAt=previousOutlookAt;return;}
    ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"+parts[1]);`);
+  engine = replaceOnce(engine,
+    '         ApexBasketStart(apexReplaySide,apexReplayEntry,"CANONICAL_STRONG_OUTLOOK:"+apexReplayId);',
+    '         if(!ApexEntryWindowClosed((datetime)apexReplayAt)) ApexBasketStart(apexReplaySide,apexReplayEntry,"CANONICAL_STRONG_OUTLOOK:"+apexReplayId);');
   engine = replaceOnce(engine, '   MqlTick observed;', String.raw`   payload=StringSubstr(payload,0,StringLen(payload)-1)+StringFormat(",\"controlFresh\":%s,\"remoteArmed\":%s,\"localExecutionAllowed\":%s,\"localPullbackEnabled\":%s,\"localOutlookEnabled\":%s,\"pullbackDiagnostic\":\"%s\",\"eaVersion\":\"${eaVersion}\"}",
       ApexControlFresh()?"true":"false",ApexControlFresh()?(apexDemoArmed?"true":"false"):"null",
       ApexTerminalPermissions()?"true":"false",InpApexNativePullbackEnabled?"true":"false",InpApexNativeLiveOutlook?"true":"false",apexPullbackDiagnostic);
@@ -255,6 +296,8 @@ string ApexPullbackAuthorizationBlock()
  }
  string block=ApexPullbackAuthorizationBlock();
  if(block!=""){ApexPullbackDiagnostic(block,chosen.episode);return;}
+ if(ApexPullbackEpisodeExpired(chosen.episode,ApexEntryUtcNow()))
+ {ApexPullbackDiagnostic("OWNER_ENTRY_WINDOW_SIGNAL_EXPIRED",chosen.episode);return;}
  if(ApexBasketPositions()>0||ApexBasketHasPending()||ApexBasketOtherExposure())
  {ApexPullbackDiagnostic("EXISTING_EXPOSURE",chosen.episode);return;}`);
   engine = replaceOnce(engine, ' if(ApexBasketStart(chosen.side,entry,"NATIVE_XAUCLOUD_PULLBACK:"+chosen.stage))\n {apexBasketLastSignal=chosen.episode;if(!ApexBasketSave())apexBasketUncertain=true;}',
@@ -280,7 +323,7 @@ string ApexPullbackAuthorizationBlock()
     '   if(!ApexBasketSave()){if(pullbackEpisode>0)ApexPullbackDiagnostic("STATE_SAVE_FAILED",pullbackEpisode);ApexBasketReset();return false;}');
   engine = replaceOnce(engine, '   ApexBasketManage();', '   ApexBasketManage(pullbackEpisode);');
   engine = replaceOnce(engine, '   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())return;',
-    String.raw`   if(!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())
+    String.raw`   if(ApexEntryWindowClosed(ApexEntryUtcNow())||!ApexBasketCanStart()||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())
    {
       if(pullbackEpisode>0)
       {
@@ -290,7 +333,7 @@ string ApexPullbackAuthorizationBlock()
       return;
    }`);
   engine = replaceOnce(engine, '      ApexBasketHasPending()||ApexBasketOtherExposure()||(dir!=1&&dir!=-1)||anchor<=5)return false;',
-    String.raw`      ApexBasketHasPending()||ApexBasketOtherExposure()||(dir!=1&&dir!=-1)||anchor<=5)
+    String.raw`      ApexBasketHasPending()||ApexBasketOtherExposure()||(dir!=1&&dir!=-1)||anchor<=5||ApexEntryWindowClosed(ApexEntryUtcNow()))
    {
       if(pullbackEpisode>0)
       {
@@ -307,7 +350,7 @@ string ApexPullbackAuthorizationBlock()
     '   if(apexBasketSide*(apexBasketTarget-price)<=0){if(pullbackEpisode>0)ApexPullbackDiagnostic("TARGET_PASSED",pullbackEpisode);return;}');
   engine = replaceOnce(engine, '   if(volume<=0){apexBasketRetryCeiling=0;return;}',
     String.raw`   if(volume<=0){if(pullbackEpisode>0)ApexPullbackDiagnostic("BROKER_MARGIN_OR_VOLUME",pullbackEpisode);apexBasketRetryCeiling=0;return;}
-   if(!ApexBasketCanStart())
+   if(!ApexBasketCanStart()||ApexEntryWindowClosed(ApexEntryUtcNow()))
    {
       if(pullbackEpisode>0)ApexPullbackDiagnostic(ApexPullbackAuthorizationBlock(),pullbackEpisode);
       return;

@@ -1,0 +1,38 @@
+{
+  "product": "Apex V4",
+  "eaVersion": "4.115",
+  "filename": "Apex-V4.ex5",
+  "baseline": {
+    "apexCommit": "a1faba971cd58cd768d5a2a6bb54a0b2f628457b",
+    "xauCloudCommit": "fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c",
+    "binary": "XauCloud-Apex-v4-NativeBasket-TESTER-1db43c9bec7d.ex5",
+    "sha256": "896c2aac4ee1465d6ca470949333ff0810a48787ffb28d07898856d0b0618c82",
+    "sourceStamp": "1db43c9bec7d",
+    "sources": {
+      "XauCloud-Apex-v4-NativeBasket-TESTER.mq5": "ab7135882d4e15be4384f405b821a96c5d67404977c840a02d22c27b049e143a",
+      "Apex4-NativeBasket-Tester.mqh": "2e62d8083f8b921864cbeaf3978a9643dcf5424305278ba213a7cfe49c172291",
+      "Apex4-M10-Observer-Safety.mqh": "bb0ddac830a5452b9ac8abc486283d080c5fe14ef575d010aee5f13db784d55d",
+      "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+      "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+      "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+    }
+  },
+  "productionSources": {
+    "Apex-V4.mq5": "97f9de3a3bd96157985b6cff45af3300a54c4f0d5b0de76565594780bb84790c",
+    "Apex-V4-Engine.mqh": "ab67334703f4f4e5822c389555aef5f2b4dd812e8e44d5ab0f9edb6e345a79dc",
+    "Apex-V4-Evidence.mqh": "a76a27c7d5c3e70627c62c2cc31dcb88721c2e752c443ffccc3b1fe0856a5856",
+    "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+  },
+  "compilation": {
+    "environment": "MetaEditor64 on Mac via MetaTrader 5 Wine",
+    "result": "0 errors, 0 warnings, 48788 ms elapsed, cpu='X64 Regular'",
+    "logSha256": "6081975dbf84be17324b243437293a39dcdeb7109acf4fbda53c75fa54cd4e4a"
+  },
+  "binary": {
+    "sha256": "fcb416ed2d4839c20dbff0119e03cb92d8267c5e321703a49bc46ab94d8985e3",
+    "sizeBytes": 1219456,
+    "buildTimestamp": "2026-12-02T08:45:58.684Z"
+  }
+}

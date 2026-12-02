@@ -9,7 +9,7 @@ test('public source exact side and id flow into existing terminal wire at any ho
  const got=normalizePublicOutlook(body,now);
  const plan=canonicalStrongBasket(got.signal,PUBLIC_OUTLOOK_HOURS,now);
  assert.equal(plan.side,'SELL');assert.equal(plan.anchor,3673.812);assert.equal(plan.target,3668.812);
- assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan,signal:got.signal}),/^NATIVE\|XC-123\|SELL\|/);
+ assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan,signal:got.signal,now}),/^NATIVE\|XC-123\|SELL\|/);
  assert.equal(nativeStrategyWire({armed:false,strategy:'OUTLOOK',plan,signal:got.signal}),'NONE|NOT_ARMED|OUTLOOK');
  assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal:got.signal}),'NONE|ARMED_NO_PLAN|PULLBACK');
  assert.equal(normalizePublicOutlook({...body,status:'OUTLOOK_STANDARD'},now).signal,null);

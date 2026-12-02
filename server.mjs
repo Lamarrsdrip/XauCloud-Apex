@@ -1418,7 +1418,7 @@ const server=http.createServer(async(req,res)=>{
           const alert=nativeSignalAlert(signal,{license:v.key,account:String(b.account)});
           if(alert)recordNativeSignalAlert(v.key,alert).catch(e=>console.error('APEX_OUTLOOK_ALERT_FAILED',String(e?.message||e)));
         }
-        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal}));
+        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now}));
       }catch{
         // Pullback recognition remains independent of the Outlook source.
         res.setHeader('X-Apex-Outlook-Status','CANONICAL_OUTLOOK_UNAVAILABLE');

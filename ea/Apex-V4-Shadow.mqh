@@ -688,7 +688,7 @@ void ShadowWriteReject(const long sid,const int profile,const int book,const int
 //------------------------------------------------------------------ fills
 void ShadowLogFill(const int slot,const long ms)
 {
-   if(!InpShadowLogFills||g_hFill==INVALID_HANDLE||g_shBaskets[slot].lastEvent==0)return;
+   if(!InpShadowLogFills||g_hFill==INVALID_HANDLE||g_shBaskets[slot].lastEvent==0||g_shTickN<=0)return;
    int p=g_shSlots[slot].profile;
    ShadowQuote q;q.ms=ms;q.bid=g_shTickBid[(int)((g_shTickN-1)%SHADOW_TICK_RING)];q.ask=g_shTickAsk[(int)((g_shTickN-1)%SHADOW_TICK_RING)];q.windowClosed=false;
    int e=g_shBaskets[slot].lastEvent;
@@ -908,7 +908,8 @@ bool ShadowCalibrate(const MqlTick &q)
    if(!OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,1.0,p0,m0)||m0<=0){Print("APEX_SHADOW margin calibration failed error=",GetLastError());return false;}
    long calc=SymbolInfoInteger(_Symbol,SYMBOL_TRADE_CALC_MODE);
    if(!OrderCalcMargin(ORDER_TYPE_BUY,_Symbol,1.0,p0*2.0,m1)){Print("APEX_SHADOW margin calibration failed error=",GetLastError());return false;}
-   if(MathAbs(m1-2.0*m0)>1e-6*m1)
+   // Brokers round margin to cents, so allow 1e-4 relative (plus one cent).
+   if(MathAbs(m1-2.0*m0)>1e-4*m1+0.011)
    {
       // FOREX mode converts the base-currency margin at the market rate and
       // ignores the requested price; it is still linear in the market price.
@@ -1119,7 +1120,7 @@ void ShadowWriteRunJson()
 // Hook M5: runs before ApexBasketShutdown in OnDeinit.
 void ApexShadowFinalize()
 {
-   if(g_shFirstTick||g_hOut==INVALID_HANDLE){g_shReady=false;return;}
+   if(g_shFirstTick||g_hOut==INVALID_HANDLE||g_shTickN<=0){g_shReady=false;return;}
    ShadowQuote sq;sq.ms=g_shLastMs;sq.windowClosed=false;
    int last=(int)((g_shTickN-1)%SHADOW_TICK_RING);
    sq.bid=g_shTickBid[last];sq.ask=g_shTickAsk[last];

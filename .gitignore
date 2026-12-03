@@ -20,3 +20,4 @@ data/astra-*.tmp-*
 *.ex5
 research/results/*_signals_*.jsonl
 /data/apex4-trade-brain/
+__pycache__/

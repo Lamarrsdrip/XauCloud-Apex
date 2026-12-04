@@ -556,7 +556,15 @@ function nativeStrategyControls(me){
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
+ +nativeStopLossControl(c)
  +'<p class="apx-muted">'+esc(controlNote)+'</p></section>';
+}
+var NATIVE_STOP_LOSS_NAMES={SL100:'100 pips',SL50:'50 pips',NONE:'No stop loss'};
+function nativeStopLossControl(c){
+ var sl=c.stopLoss||'SL100';
+ var note=!c.fresh?'Saved · applies when MT5 connects':c.stopLossControl!==true?'Update Apex to 4.116 to use this':c.appliedStopLoss===sl?'Applied by MT5 to new baskets':'Waiting for MT5 to apply';
+ return '<div class="apx-line"><div><strong>Stop loss</strong><p>'+esc(note)+'</p></div><select id="apx-stop-loss" aria-label="Stop loss" style="width:auto;min-width:140px">'
+  +Object.keys(NATIVE_STOP_LOSS_NAMES).map(function(k){return '<option value="'+k+'" '+(k===sl?'selected':'')+'>'+NATIVE_STOP_LOSS_NAMES[k]+(k==='SL100'?' (default)':'')+'</option>';}).join('')+'</select></div>';
 }
 function nativeBasketCard(c){
  var b=c.basket||{},active=c.fresh&&b.active;
@@ -965,6 +973,11 @@ function wireDashboardControls(){
     };
     outlook.onchange=change;pullback.onchange=change;
   }
+  var stopLoss=document.getElementById('apx-stop-loss');
+  if(stopLoss)stopLoss.onchange=function(){
+    stopLoss.disabled=true;
+    api('/api/session/native-stop-loss',{method:'POST',body:{stopLoss:stopLoss.value}}).then(function(){return api('/api/auth/me');}).then(function(me){STATE.me=me;renderPage();toast('Stop loss saved: '+NATIVE_STOP_LOSS_NAMES[stopLoss.value]);}).catch(function(){renderPage();toast('Could not save stop loss.',true);});
+  };
   var copy=document.getElementById('apx-copy-license');if(copy)copy.onclick=function(){var key=STATE.me?.license?.key;if(key&&navigator.clipboard)navigator.clipboard.writeText(key).then(function(){toast('License copied');}).catch(function(){toast('Select and copy the license key',true);});};
   var t = document.getElementById('arm-toggle');
   if (t) t.addEventListener('change', function(){
@@ -1114,7 +1127,7 @@ function activateSettingsTab(tab){
 }
 
 function pageSettings(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI') +nativeSetup(me,true)+'<section class="apx-panel"><div class="apx-line"><div><strong>Notifications</strong><p>Manage trading alerts and device permissions.</p></div><a class="apx-action" href="#notifications">Open ↗</a></div></section>'+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches are on Home. Full-margin baskets without individual stops can be liquidated by the broker.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI') +nativeSetup(me,true)+'<section class="apx-panel"><div class="apx-line"><div><strong>Notifications</strong><p>Manage trading alerts and device permissions.</p></div><a class="apx-action" href="#notifications">Open ↗</a></div></section>'+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Stop loss</span><strong>'+esc(NATIVE_STOP_LOSS_NAMES[me.candidate.stopLoss||'SL100'])+'</strong></div><div class="apx-line"><span>Pullbacks</span><strong>STRONG signals only</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches and the stop loss are on Home. With no stop loss, a full-margin basket can be liquidated by the broker.</p></section></div>';
 
   var s = me.settings || {};
   var adv = s.advanced || {};

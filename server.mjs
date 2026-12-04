@@ -11,7 +11,7 @@ import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
 import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
-import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES } from './intelligence/apex4-native-basket-contract.mjs';
+import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
 import { explainNativeMarket } from './intelligence/apex4-market-analysis.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
@@ -1179,6 +1179,7 @@ async function buildMe(key){
   const marketAnalysis=nativePreview?explainNativeMarket({basket:native||null,fresh:nativeFresh,strategy:nativeMode,outlook:outlookKnowledge,armed:cfg.armed===true,blockedReason:nativeControlState(nativeFresh?native:null,cfg.armed===true,nativeMode).blockedReason}):null;
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
     strategy:nativeMode,appliedStrategy:nativeFresh?native.strategy:null,
+    stopLoss:nativeStopLoss(lic?.nativeStopLoss),appliedStopLoss:nativeFresh?native.stopLossMode??null:null,stopLossControl:nativeFresh?native.stopLossControl===true:null,
     fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
     outlookKnowledge,marketAnalysis,
     execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
@@ -1384,15 +1385,16 @@ const server=http.createServer(async(req,res)=>{
       const v=await validateEa(b.license,b.account,{claim:true});
       if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-'+(controlOnly?'control:':'outlook:')+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      let strategy,positionAlert;
+      let strategy,positionAlert,stopLoss;
       const valid=await withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
         if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return false;
         const cfg=await getLicenseConfig(v.key);
         strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
+        stopLoss=snapshot.stopLossControl?nativeStopLoss(current.nativeStopLoss):undefined;
         const prev=current.nativeBasket;
         positionAlert=nativePositionAlert(prev,snapshot,{license:v.key,account:String(b.account)});
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion'].some(k=>prev[k]!==snapshot[k])){
+        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=String(b.account);await writeLicenses(all);
         }
@@ -1402,10 +1404,10 @@ const server=http.createServer(async(req,res)=>{
       if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
       // Chat reads this sanitized terminal observation even when Outlook is off.
       const chatObservation=apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
-      if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy}));
+      if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy,stopLoss}));
       await chatObservation;
-      if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy}));
-      if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy}));
+      if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy,stopLoss}));
+      if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
       try{
         const hours=PUBLIC_OUTLOOK_HOURS;
         const result=bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null};
@@ -1418,11 +1420,11 @@ const server=http.createServer(async(req,res)=>{
           const alert=nativeSignalAlert(signal,{license:v.key,account:String(b.account)});
           if(alert)recordNativeSignalAlert(v.key,alert).catch(e=>console.error('APEX_OUTLOOK_ALERT_FAILED',String(e?.message||e)));
         }
-        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now}));
+        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now,stopLoss}));
       }catch{
         // Pullback recognition remains independent of the Outlook source.
         res.setHeader('X-Apex-Outlook-Status','CANONICAL_OUTLOOK_UNAVAILABLE');
-        return send(200,nativeStrategyWire({armed:true,strategy}));
+        return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
       }
     }
 
@@ -1603,6 +1605,20 @@ const server=http.createServer(async(req,res)=>{
         lic.nativeStrategy=b.strategy;await writeLicenses(all);return true;
       });
       return saved?json(res,200,{ok:true,strategy:b.strategy}):json(res,403,{error:'license_not_active'});
+    }
+    // Basket stop loss chosen on the dashboard: SL100 (default), SL50 or NONE.
+    if(req.method==='POST'&&u.pathname==='/api/session/native-stop-loss'){
+      if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
+      const session=await notificationSession(req,res);if(!session)return;
+      if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
+      const b=await body(req,8192);
+      if(!NATIVE_STOP_LOSSES.includes(b.stopLoss))return json(res,400,{error:'invalid_stop_loss'});
+      const saved=await withLock('lic:'+session.lic,async()=>{
+        const all=await readLicenses(),lic=all[session.lic];
+        if(licenseStatusFor(lic)!=='ACTIVE')return false;
+        lic.nativeStopLoss=b.stopLoss;await writeLicenses(all);return true;
+      });
+      return saved?json(res,200,{ok:true,stopLoss:b.stopLoss}):json(res,403,{error:'license_not_active'});
     }
     if(req.method==='POST'&&u.pathname==='/api/session/config'){
       const s=verifySession(cookies(req).apex_session);if(!s)return json(res,401,{error:'no_session'});

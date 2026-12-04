@@ -78,18 +78,29 @@ export function nativeBasketStatus(input,now,armed){
   eaVersion:typeof input.eaVersion==='string'&&/^\d{1,3}\.\d{1,4}$/.test(input.eaVersion)?input.eaVersion:null,
   buyScore:Number.isSafeInteger(input.buyScore)&&input.buyScore>=0&&input.buyScore<=30?input.buyScore:null,
   sellScore:Number.isSafeInteger(input.sellScore)&&input.sellScore>=0&&input.sellScore<=30?input.sellScore:null,
-  anchor:input.basketActive?input.anchor:null,target:input.basketActive?input.target:null,positions:input.positions,orders:input.orders,stopLoss:null};
+  anchor:input.basketActive?input.anchor:null,target:input.basketActive?input.target:null,positions:input.positions,orders:input.orders,stopLoss:null,
+  // Apex 4.116+: the basket stop it applies (SL100, SL50 or NONE) and whether it reads the dashboard choice.
+  stopLossMode:NATIVE_STOP_LOSSES.includes(input.stopLossMode)?input.stopLossMode:null,
+  stopLossControl:input.stopLossControl===true,
+  strongPullbacksOnly:typeof input.strongPullbacksOnly==='boolean'?input.strongPullbacksOnly:null};
 }
 
 export const NATIVE_STRATEGIES=Object.freeze(['OUTLOOK','BOTH','PULLBACK','OFF']);
 export const NATIVE_ACCOUNT_MODES=Object.freeze(['REAL','DEMO']);
 export function nativeStrategy(value,fallback='PULLBACK'){return value==null?'BOTH':NATIVE_STRATEGIES.includes(value)?value:fallback;}
-export function nativeStrategyWire({armed,strategy,plan,signal,now=Date.now()}){
+// Dashboard stop loss for Apex baskets. 100 pips is the default.
+export const NATIVE_STOP_LOSSES=Object.freeze(['SL100','SL50','NONE']);
+export function nativeStopLoss(value){return NATIVE_STOP_LOSSES.includes(value)?value:'SL100';}
+// stopLoss is appended only for terminals that report stopLossControl (4.116+);
+// older terminals keep receiving exactly the 3- and 8-field replies they parse.
+export function nativeStrategyWire({armed,strategy,plan,signal,now=Date.now(),stopLoss}){
  if(!NATIVE_STRATEGIES.includes(strategy))throw Error('INVALID_NATIVE_STRATEGY');
- if(!armed)return 'NONE|NOT_ARMED|'+strategy;
+ if(stopLoss!==undefined&&!NATIVE_STOP_LOSSES.includes(stopLoss))throw Error('INVALID_NATIVE_STOP_LOSS');
+ const tail=stopLoss===undefined?'':'|'+stopLoss;
+ if(!armed)return 'NONE|NOT_ARMED|'+strategy+tail;
  if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal||
-    new Date(now).getUTCHours()>=21||new Date(signal.publishedAt).getUTCHours()>=21)return 'NONE|ARMED_NO_PLAN|'+strategy;
- return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|');
+    new Date(now).getUTCHours()>=21||new Date(signal.publishedAt).getUTCHours()>=21)return 'NONE|ARMED_NO_PLAN|'+strategy+tail;
+ return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|')+tail;
 }
 
 // New terminals report actual local permissions separately from remote command acknowledgement.

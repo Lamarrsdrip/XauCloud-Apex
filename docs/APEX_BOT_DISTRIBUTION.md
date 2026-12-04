@@ -11,11 +11,15 @@ environment settings. The production app uses native mode by default.
 [Hostinger Node.js redeployment guide](https://www.hostinger.com/support/how-to-redeploy-a-node-js-application/)
 
 1. Verify that [Apex health](https://apex.xaucloud.io/health) reports
-   version `4.115` and build ID `apex-v4-native-4.115`.
+   version `4.116` and build ID `apex-v4-native-4.116`. Apex 4.116 is the
+   verified 4.115 build plus two owner changes, built by
+   `scripts/build-apex-v4-116.mjs`: pullbacks trade only STRONG signals with
+   the 3 blocks, and every basket carries the stop loss chosen on the
+   dashboard (100 pips default, 50 pips, or none).
 2. Run `bash scripts/build-apex-v4-mac.sh` from the repository on your Mac and verify a clean MetaEditor result.
    Sign in to [Apex Admin](https://apex.xaucloud.io/#admin). Under **Official
    Apex bot release**, choose `~/Downloads/Apex-V4.ex5`, confirm the compiled
-   version and publish it. Verify the build against the [v4.115 release manifest](../ea/releases/v4.115/Apex-V4.release.json).
+   version and publish it. Verify the build against the [v4.116 release manifest](../ea/releases/v4.116/Apex-V4.release.json).
 3. Sign in with an active license, open **Settings**, and download
    `Apex-V4.ex5`. Compare its SHA-256 with the published value and the original
    compiled file using `shasum -a 256`.

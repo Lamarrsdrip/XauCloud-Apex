@@ -26,7 +26,8 @@ for name in XauCloud.mq5 lease/XauCloudLeaseClient.mqh lease/XauCloudLeaseCrypto
   git -C "$source_repo" show "$pin:backend/ea_code/$name" > "$work/pinned/$name"
 done
 if [[ "$mode" == "--production" ]]; then
-  node "$root/scripts/build-apex-v4-production.mjs" "$work/pinned" "$work/generated"
+  # Production = Apex V4.116: the verified 4.115 build plus STRONG + 3 blocks pullbacks and the dashboard stop loss.
+  node "$root/scripts/build-apex-v4-116.mjs" "$work/pinned" "$work/generated"
   APEX_COMPILE_OUTPUT_DIR="$work/compiled" APEX_COMPILE_SOURCE="$work/generated/Apex-V4.mq5" \
     bash "$root/scripts/compile-apex4-mac.sh"
   dest="${APEX_COMPILE_OUTPUT_DIR:-$HOME/Downloads}"

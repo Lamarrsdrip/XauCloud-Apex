@@ -29,6 +29,11 @@ elif [[ "$name" == "Apex-V4" ]]; then
   src_dir="$(dirname "$source")"
   cp "$src_dir/Apex-V4-Engine.mqh" "$src_dir/Apex-V4-Evidence.mqh" "$build_dir/MQL5/Experts/"
   cp -R "$src_dir/lease" "$build_dir/MQL5/Experts/lease"
+elif [[ "$name" == "Apex-V4-Shadow" ]]; then
+  src_dir="$(dirname "$source")"
+  cp "$src_dir/Apex-V4-Shadow-Engine.mqh" "$src_dir/Apex-V4-Evidence.mqh" "$src_dir/Apex-V4-Shadow.mqh" \
+    "$src_dir/Apex-V4-Shadow-Core.mqh" "$src_dir/Apex-V4-Shadow-Receipt.mqh" "$build_dir/MQL5/Experts/"
+  cp -R "$src_dir/lease" "$build_dir/MQL5/Experts/lease"
 fi
 
 # MetaEditor does not consistently return zero after a clean compile in Wine.
@@ -60,7 +65,7 @@ if [[ "$name" == "XauCloud-Apex-v4-NativeBasket-TESTER" ]]; then
 else
   source_stamp="$(shasum -a 256 "$build_dir/MQL5/Experts/$name.mq5" | cut -c1-12)"
 fi
-if [[ "$name" == "Apex-V4" ]]; then
+if [[ "$name" == "Apex-V4" || "$name" == "Apex-V4-Shadow" ]]; then
   output="$dest/$name"
 else
   output="$dest/$name-$source_stamp"

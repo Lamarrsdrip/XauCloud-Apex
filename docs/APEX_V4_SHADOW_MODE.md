@@ -164,6 +164,16 @@ Known differences to explain if they appear:
 * Margin is modelled as linear in price at the virtual leverage. A broker with
   tiered or dynamic margin will differ; the fill counts show it first.
 * The tester's swap/commission must match the inputs for equity to match.
+* The Strategy Tester checks stop-out once per M1 bar: every tester stop-out in
+  our journals is at :00 seconds. A live server, like the shadow, stops out on
+  the tick. In the tester a blown basket therefore loses more than 100% (first
+  Nov 2026 check: production -$1,314 at 02:03:00, shadow -$1,004 at 02:02:02,
+  same 8 fills of 1.39 lots), so end equity is not compared when both blew.
+  A basket that recovers inside that minute would WIN in the tester and blow
+  live; the shadow follows live.
+* If production's account is stopped out to nothing the test ends without
+  `APEX_NATIVE_BASKET_END`; fidelity.py then reads the tester's stop-out and
+  end-of-test close lines.
 
 ## Analyzer
 

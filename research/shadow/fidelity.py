@@ -10,7 +10,9 @@ APEX_NATIVE_DEAL and APEX_NATIVE_BASKET_END lines the EA prints.
 
 Pass criteria per basket, up to the shadow's first RUIN (or from --from after
 one): same start time (within 1 s of tester time), side, anchor and source;
-same result; fill counts within +/-1; end equity within 1%. Mismatches inside
+same result; fill counts within +/-1; end equity within 1% (not compared
+when both blew: the tester stops out once per M1 bar, a live server and the
+shadow on the tick, so the tester's blown baskets lose more). Mismatches inside
 the warm-up window after --from are listed but not counted.
 Results may not be used for blocking decisions until this check passes.
 """
@@ -27,6 +29,8 @@ PLAN = re.compile(TS + r".*?APEX_NATIVE_PLAN (?P<source>\S+) dir=(?P<dir>-?1) an
 FILL = re.compile(TS + r".*?APEX_NATIVE_FILL #(?P<n>\d+) vol=(?P<vol>[\d.]+) price=(?P<price>[\d.]+)")
 DEAL = re.compile(TS + r".*?APEX_NATIVE_DEAL ticket=\d+ position=\d+ entry=(?P<entry>\d+) reason=(?P<reason>\d+) price=[\d.]+ volume=[\d.]+ profit=(?P<profit>-?[\d.]+)")
 END = re.compile(TS + r".*?APEX_NATIVE_BASKET_END (?P<rest>.*)")
+SO_LINE = re.compile(TS + r".*?position (?P<kind>stop out triggered|closed due end of test) at .*?\[#(?P<pos>\d+) (?P<side>buy|sell) (?P<vol>[\d.]+) \S+ (?P<open>[\d.]+)\]")
+SO_DEAL = re.compile(TS + r".*?deal #\d+ (?:buy|sell) (?P<vol>[\d.]+) \S+ at (?P<price>[\d.]+) done")
 DEAL_REASON_SO = 6
 
 
@@ -41,9 +45,23 @@ def read_text(path: str) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def parse_journal(path: str, deposit: float) -> list[dict]:
-    baskets, cur, equity = [], None, deposit
+def parse_journal(path: str, deposit: float, contract: float = 100.0) -> list[dict]:
+    """A basket whose account is stopped out to nothing ends the test without
+    APEX_NATIVE_BASKET_END (the EA is gone); its tester stop-out lines are
+    used instead, with profit from the open and close prices."""
+    baskets, cur, equity, pending = [], None, deposit, None
     for line in read_text(path).splitlines():
+        if cur and (m := SO_LINE.search(line)):
+            sign = -1 if m["side"] == "sell" else 1
+            pending = (sign, float(m["vol"]), float(m["open"]))
+            cur["stopouts"] += m["kind"] != "closed due end of test"
+            cur["so_end"] = ts(m["ts"])
+            continue
+        if cur and pending and (m := SO_DEAL.search(line)):
+            sign, vol, open_px = pending
+            cur["so_profit"] = cur.get("so_profit", 0.0) + sign * (float(m["price"]) - open_px) * vol * contract
+            pending = None
+            continue
         if (m := PLAN.search(line)):
             cur = {"start": ts(m["ts"]), "side": "BUY" if m["dir"] == "1" else "SELL", "anchor": float(m["anchor"]),
                    "source": m["source"], "fills": 0, "profit": 0.0, "stopouts": 0, "start_equity": equity}
@@ -62,6 +80,13 @@ def parse_journal(path: str, deposit: float) -> list[dict]:
             cur["end_equity"] = equity
             baskets.append(cur)
             cur = None
+    if cur and cur["stopouts"]:
+        cur["end"] = cur["so_end"]
+        cur["result"] = "BLOWN"
+        cur["profit"] += cur.get("so_profit", 0.0)
+        cur["end_equity"] = cur["start_equity"] + cur["profit"]
+        cur["note"] = "test ended at stop-out"
+        baskets.append(cur)
     return baskets
 
 
@@ -111,7 +136,12 @@ def compare(prod: list[dict], shadow: list[dict], start: datetime | None, stop: 
                 problems.append("result")
             if abs(p["fills"] - s["fills"]) > 1:
                 problems.append("fills")
-            if abs(p["end_equity"] - s["end_equity"]) > 0.01 * max(abs(p["end_equity"]), 1.0):
+            # The Strategy Tester checks stop-out once per M1 bar (every tester stop-out in
+            # our journals is at :00 seconds); the shadow and a live server do it on the
+            # tick. A blown basket therefore loses more in the tester: same result,
+            # different end equity, so equity is only compared when neither blew.
+            both_blown = p["result"] == s["result"] == "BLOWN"
+            if not both_blown and abs(p["end_equity"] - s["end_equity"]) > 0.01 * max(abs(p["end_equity"]), 1.0):
                 problems.append("end equity")
         when = (p or s)["start"]
         in_warmup = start is not None and when < start + warmup

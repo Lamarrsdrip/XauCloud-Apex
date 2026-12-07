@@ -106,15 +106,35 @@ test('both disabled sources cannot publish a new Outlook plan and account metric
 
 test('dashboard controls distinguish saved intent, fresh acknowledgement and local MT5 permissions',()=>{
  const both={strategy:'BOTH',terminalArmed:true,controlFresh:true,remoteArmed:true,localExecutionAllowed:true,localPullbackEnabled:true,localOutlookEnabled:true};
- assert.deepEqual(nativeControlState(both,true,'BOTH'),{inSync:true,blockedReason:null});
+ const ready=nativeControlState(both,true,'BOTH');
+ assert.equal(ready.inSync,true);
+ assert.equal(ready.blockedReason,null);
+ assert.equal(ready.strategies.outlook.available,true);
+ assert.equal(ready.strategies.pullback.available,true);
  assert.equal(nativeControlState({...both,controlFresh:false},true,'BOTH').inSync,false);
  assert.equal(nativeControlState({...both,remoteArmed:false},true,'BOTH').inSync,false);
  assert.equal(nativeControlState(both,false,'BOTH').inSync,false);
  assert.equal(nativeControlState({...both,terminalArmed:false,remoteArmed:false},false,'BOTH').inSync,true);
  assert.equal(nativeControlState(both,true,'OUTLOOK').inSync,false);
- assert.equal(nativeControlState({...both,localExecutionAllowed:false},true,'BOTH').blockedReason,'MT5_EXECUTION_DISABLED');
- assert.equal(nativeControlState({...both,localOutlookEnabled:false},true,'BOTH').blockedReason,'MT5_STRATEGY_DISABLED');
+ const denied=nativeControlState({...both,localExecutionAllowed:false,terminalArmed:false},true,'BOTH');
+ assert.equal(denied.inSync,true);
+ assert.equal(denied.blockedReason,'MT5_EXECUTION_DISABLED');
+ assert.equal(denied.strategies.outlook.available,false);
+ assert.equal(denied.strategies.pullback.available,false);
+ const outlookOff=nativeControlState({...both,localOutlookEnabled:false},true,'BOTH');
+ assert.equal(outlookOff.blockedReason,null);
+ assert.equal(outlookOff.strategies.outlook.reason,'MT5_STRATEGY_DISABLED');
+ assert.equal(outlookOff.strategies.pullback.available,true);
  assert.equal(nativeControlState({...both,strategy:'PULLBACK',localOutlookEnabled:false},true,'PULLBACK').inSync,true);
  assert.equal(nativeControlState(null,true,'BOTH').inSync,null);
  assert.equal(nativeControlState({strategy:'OFF',terminalArmed:true},true,'OFF').inSync,true); // legacy terminal compatibility
+ const legacy=nativeControlState({strategy:'BOTH',terminalArmed:true},true,'BOTH');
+ assert.equal(legacy.strategies.outlook.available,false);
+ assert.equal(legacy.permissionMessage,null);
+ const stopLoss=nativeControlState({...both,stopLossControl:true,stopLossMode:'SL50'},true,'BOTH',{stopLoss:'SL100'});
+ assert.equal(stopLoss.inSync,false);
+ assert.equal(stopLoss.strategies.pullback.reason,'STOP_LOSS_NOT_APPLIED');
+ const superseded=nativeControlState(both,true,'BOTH',{authorizationCurrent:false});
+ assert.equal(superseded.inSync,false);
+ assert.equal(superseded.strategies.outlook.reason,'AUTHORIZATION_STALE');
 });

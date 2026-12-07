@@ -8,9 +8,9 @@ test('dashboard key routes authenticate, isolate licenses, reject CSRF, and neve
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'astra-http-'));
   process.env.NODE_ENV='test';process.env.DATA_DIR=dir;process.env.SESSION_SECRET='astra-test-session';
   delete process.env.APEX_BRIDGE_SECRET;delete process.env.XAUCLOUD_BASE_URL;
-  const {server}=await import('../server.mjs?astra-http='+Math.random());
   const licenses={A:{status:'ACTIVE',account:'111'},B:{status:'ACTIVE',account:'222'},EXPIRED:{status:'ACTIVE',expiresAt:'2000-01-01'}};
   await fs.writeFile(path.join(dir,'licenses.json'),JSON.stringify(licenses));
+  const {server}=await import('../server.mjs?astra-http='+Math.random());
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const base='http://127.0.0.1:'+server.address().port;
   async function req(route,{method='GET',cookie,body,headers={}}={}) {

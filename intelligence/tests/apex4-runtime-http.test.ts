@@ -14,11 +14,11 @@ test('candidate routes commit demo events before acknowledging them and keep acc
   delete process.env.XAUCLOUD_BASE_URL;
   delete process.env.APEX4_LOCAL_EVIDENCE_DIR;
   delete process.env.APEX4_KNOWLEDGE_FILE;
-  const { server } = await import('../../server.mjs');
   const license = 'APEX-000000-001000-000000';
   const account = '123456';
   await fs.writeFile(path.join(dir, 'licenses.json'), JSON.stringify({ [license]: { status: 'ACTIVE', account } }));
   await fs.writeFile(path.join(dir, 'config.json'), JSON.stringify({ armed: false }));
+  const { server } = await import('../../server.mjs');
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
     await new Promise<void>(resolve => server.close(() => resolve()));

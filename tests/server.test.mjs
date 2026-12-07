@@ -13,12 +13,12 @@ async function withServer(fn){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'apex37-'));
   delete process.env.APEX_BRIDGE_SECRET;delete process.env.XAUCLOUD_BASE_URL;
   process.env.NODE_ENV='test';process.env.DATA_DIR=dir;process.env.SESSION_SECRET='test-secret';
-  const mod=await import('../server.mjs?'+Math.random());
   await fs.writeFile(path.join(dir,'licenses.json'),JSON.stringify({
     'APEX-ABCDEF-123456-789ABC':{status:'ACTIVE',account:'',customer:'tester',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}
   },null,2));
   await fs.writeFile(path.join(dir,'license-configs.json'),'{}');
   await fs.writeFile(path.join(dir,'config.json'),JSON.stringify({armed:false,normalL1MarginPct:15,normalL2MarginPct:50,normalL3PlusMarginPct:100},null,2));
+  const mod=await import('../server.mjs?'+Math.random());
   await new Promise(ok=>mod.server.listen(0,'127.0.0.1',ok));
   const addr=mod.server.address(),base=`http://127.0.0.1:${addr.port}`;
   try{await fn(base)}finally{await new Promise(ok=>mod.server.close(ok));await fs.rm(dir,{recursive:true,force:true})}

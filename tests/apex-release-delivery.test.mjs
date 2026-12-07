@@ -45,11 +45,11 @@ test('compiled EX5 downloads require an active license; upload and email are adm
     NODE_ENV: 'test', DATA_DIR: dataDir, ADMIN_TOKEN: adminToken,
     SESSION_SECRET: 'long-local-release-test-session-secret-that-is-not-live'
   });
-  const mod = await import('../server.mjs?release-test-' + crypto.randomUUID());
   const key = 'APEX-ABCDEF-123456-789ABC';
   await fs.writeFile(path.join(dataDir, 'licenses.json'), JSON.stringify({
     [key]: { status: 'ACTIVE', account: '', createdAt: new Date().toISOString() }
   }));
+  const mod = await import('../server.mjs?release-test-' + crypto.randomUUID());
   await new Promise(resolve => mod.server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${mod.server.address().port}`;
   const auth = { authorization: 'Bearer ' + adminToken, 'content-type': 'application/json' };

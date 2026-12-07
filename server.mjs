@@ -5,13 +5,16 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createNotificationEngine, notificationForEvent } from './notifications.mjs';
 import { nativePositionAlert, nativeSignalAlert } from './intelligence/apex-native-alerts.mjs';
-import { resolvePersistentDataDir, preparePersistentRuntimeData } from './runtime-data.mjs';
+import { resolvePersistentDataDir } from './runtime-data.mjs';
+import { openLicenseStore } from './license-store.mjs';
+import { bindingEpoch, mergeNativeObservation, withCurrentTelemetry } from './apex-telemetry.mjs';
+import { createNativeBackground } from './intelligence/apex-native-background.mjs';
 import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
 import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
-import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
+import { canonicalStrongBasket, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
 import { explainNativeMarket } from './intelligence/apex4-market-analysis.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
@@ -113,22 +116,21 @@ const SESSION_TTL_DAYS=Math.max(1,Number(process.env.SESSION_TTL_DAYS||3650));
 const SESSION_TTL_MS=SESSION_TTL_DAYS*24*60*60*1000;
 const LEGACY_DATA=path.join(__dirname,'data');
 const DATA=resolvePersistentDataDir({legacyDataDir:LEGACY_DATA,env:process.env,isProduction:process.env.NODE_ENV!=='test'});
-const CONFIG=path.join(DATA,'config.json');
-const LICENSE_CONFIGS=path.join(DATA,'license-configs.json');
 const EVENTS=path.join(DATA,'events.ndjson');
-const LICENSES=path.join(DATA,'licenses.json');
-const OUTBOX=path.join(DATA,'bridge-outbox.ndjson');
 const MANAGER_LEASES=path.join(DATA,'manager-leases.json');
 const APEX_PUBLIC_ORIGIN=String(process.env.APEX_PUBLIC_ORIGIN||'https://apex.xaucloud.io').trim().replace(/\/+$/,'');
 const NOTIFICATIONS=createNotificationEngine({dataDir:DATA,origin:APEX_PUBLIC_ORIGIN,logger:console});
-const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent,publicOutlook:async()=>APEX4_NATIVE_PREVIEW?(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}):null});
+const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent,nativeChatBinding:key=>{
+  const lic=licenseStore.getLicense(key);
+  return licenseStatusFor(lic)==='ACTIVE'&&lic.account?bindingEpoch(lic):null;
+},publicOutlook:async()=>APEX4_NATIVE_PREVIEW?(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}):null});
 const NATIVE_RELEASE=APEX4_NATIVE_PREVIEW?MANIFEST.nativeRelease:null;
 const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:NATIVE_RELEASE?.version??MANIFEST.version,nativeRelease:NATIVE_RELEASE});
 const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.io').trim().replace(/\/+$/,'');
 const APEX_BRIDGE_SECRET=String(process.env.APEX_BRIDGE_SECRET||'');
 // APEX-AUDIT-021: every remote call is deadline-bounded.
 const BRIDGE_TIMEOUT_MS=Number(process.env.APEX_BRIDGE_TIMEOUT_MS||4000);
-const publicOutlook=createPublicOutlookReader(()=>bridgeRequest('/api/cloud/apex/bridge/strong-outlook',{timeoutMs:650}));
+const publicOutlook=createPublicOutlookReader(()=>bridgeRequest('/api/cloud/apex/bridge/strong-outlook',{timeoutMs:375}));
 
 //======================= configuration schema =========================
 // APEX-AUDIT-019: ONE typed allowlist. Anything not named here is not configuration.
@@ -278,33 +280,26 @@ async function readJson(file,fallback){
   try{return JSON.parse(raw)}
   catch{throw Object.assign(new Error('STORAGE_CORRUPT:'+path.basename(file)),{httpStatus:500})}
 }
-async function migrateLegacyData(){
-  if(path.resolve(DATA)===path.resolve(LEGACY_DATA))return;
-  await fs.mkdir(DATA,{recursive:true});
-  const names=['config.json','license-configs.json','licenses.json','events.ndjson','bridge-outbox.ndjson'];
-  for(const name of names){
-    const src=path.join(LEGACY_DATA,name),dst=path.join(DATA,name);
-    try{await fs.access(dst);continue}catch{}
-    try{
-      await fs.copyFile(src,dst,fsSync.constants.COPYFILE_EXCL);
-      console.log(`APEX_DATA_MIGRATED ${name} -> ${DATA}`);
-    }catch(e){
-      if(e?.code!=='ENOENT'&&e?.code!=='EEXIST')throw e;
-    }
-  }
-}
+let licenseStore, initialConfig, nativeBackground;
 async function ensure(){
-  // Production identity/config data is prepared in persistent storage BEFORE normal startup.
-  // Existing persistent licenses always win merge conflicts; no release can seed over them.
-  await preparePersistentRuntimeData({dataDir:DATA,legacyDataDir:LEGACY_DATA,logger:console});
-  await migrateLegacyData();
   await fs.mkdir(DATA,{recursive:true});
-  try{await fs.access(CONFIG)}catch{await atomic(CONFIG,DEFAULT)}
-  try{await fs.access(LICENSES)}catch{await atomic(LICENSES,{})}
-  try{await fs.access(LICENSE_CONFIGS)}catch{await atomic(LICENSE_CONFIGS,{})}
+  licenseStore=openLicenseStore(DATA,{requireVerifiedBackup:IS_PRODUCTION});
+  // Legacy partial records keep the same defaults after a configuration file edit.
+  initialConfig=clean(licenseStore.defaults??DEFAULT);
+  nativeBackground=createNativeBackground({
+    store:licenseStore,
+    observeChat:async(key,snapshot,epoch)=>{
+      const runtime=await apex4Runtime();
+      const current=licenseStore.getLicense(key);
+      if(licenseStatusFor(current)==='ACTIVE'&&bindingEpoch(current)===epoch)
+        await runtime.observeNativeChat(key,snapshot,Date.now(),epoch);
+    },
+    deliverAlert:event=>recordNativeAlert(event.license,event),
+    logger:console
+  });
 }
 
-// Single-process serialisation of read-modify-write per license (APEX-AUDIT-020).
+// Single-process serialization for unrelated legacy event processing.
 const locks=new Map();
 async function withLock(key,fn){
   const prev=locks.get(key)||Promise.resolve();
@@ -338,6 +333,10 @@ export function normalizeLicense(v){return String(v||'').trim().toUpperCase().re
 const attempts=new Map();
 function throttle(scope,ip,limit=20,windowMs=60_000){
   const k=scope+'|'+ip,now=Date.now();
+  if(attempts.size>=8192&&!attempts.has(k)){
+    for(const [id,attempt] of attempts)if(attempt.reset<=now)attempts.delete(id);
+    if(attempts.size>=8192)return false;
+  }
   const rec=attempts.get(k)||{n:0,reset:now+windowMs};
   if(now>rec.reset){rec.n=0;rec.reset=now+windowMs}
   rec.n++;attempts.set(k,rec);
@@ -349,58 +348,107 @@ export function licenseStatusFor(lic,now=Date.now()){
   if(lic.status==='DISABLED')return 'LICENSE_DISABLED';
   // APEX-AUDIT-022: expiry is evaluated on EVERY request against server time, so a
   // license that crosses its expiry mid-session is denied without needing a restart.
-  if(lic.expiresAt&&now>Date.parse(lic.expiresAt))return 'LICENSE_EXPIRED';
+  if(lic.expiresAt&&!(now<Date.parse(lic.expiresAt)))return 'LICENSE_EXPIRED';
   return lic.status==='ACTIVE'?'ACTIVE':'LICENSE_DISABLED';
 }
-async function readLicenses(){return readJson(LICENSES,{})}
-async function writeLicenses(x){await atomic(LICENSES,x)}
-async function readLicenseConfigs(){return readJson(LICENSE_CONFIGS,{})}
-async function getLicenseConfig(key){
-  const all=await readLicenseConfigs();
-  const global=clean(await readJson(CONFIG,DEFAULT));
-  return clean({...global,...(all[key]||{})});
+function readLicenses(){
+  return licenseStore.read(tx=>Object.fromEntries(Object.entries(tx.allLicenses())
+    .map(([key,lic])=>[key,withCurrentTelemetry(lic,tx.getTelemetry(key,bindingEpoch(lic)))])));
+}
+function readLicenseConfigs(){return licenseStore.allConfigs();}
+function configurationUnavailable(){
+  return Object.assign(new Error('CONFIGURATION_UNAVAILABLE'),{httpStatus:503});
+}
+function storedConfig(tx,key,license){
+  const saved=tx.getConfig(key);
+  if(saved===null&&(license?.configHash||license?.pendingCommand||Number(license?.commandRevision)>0))
+    throw configurationUnavailable();
+  if(saved!==null&&(typeof saved!=='object'||Array.isArray(saved)))throw configurationUnavailable();
+  return saved;
+}
+function configFrom(tx,key,license){
+  return clean({...initialConfig,...storedConfig(tx,key,license)});
+}
+function getLicenseConfig(key){
+  return licenseStore.read(tx=>configFrom(tx,key,tx.getLicense(key)));
+}
+
+// A change of authority invalidates observations and responses from requests that
+// were in flight before the action, including a reset followed by the same login.
+function setAccountBinding(lic,account,now){
+  lic.account=account;
+  lic.bindingEpoch=bindingEpoch(lic)+1;
+  lic.activatedAt=account?now:null;
 }
 
 //======================= bridge outbox ================================
-// APEX-AUDIT-020/021: the local commit happens FIRST, then the remote delivery is
-// queued durably with an idempotency key. A process kill between the two no longer
-// loses an acknowledged update, and the HTTP request never waits on the remote.
-let outboxDraining=false;
-async function outboxAppend(entry){
-  await fs.mkdir(DATA,{recursive:true});
-  await fs.appendFile(OUTBOX,JSON.stringify({id:crypto.randomUUID(),queuedAt:new Date().toISOString(),attempts:0,...entry})+'\n');
+const BRIDGE_LICENSE_ROUTE='/api/cloud/apex/bridge/license/upsert';
+const BRIDGE_CONFIG_ROUTE='/api/cloud/apex/bridge/config/upsert';
+function enqueueBridge(tx,key,route){
+  if(bridgeConfigured())tx.enqueueBridge({id:crypto.randomUUID(),license:key,route,payload:{}});
 }
-async function outboxRead(){
-  try{
-    return (await fs.readFile(OUTBOX,'utf8')).trim().split('\n').filter(Boolean)
-      .map(l=>{try{return JSON.parse(l)}catch{return null}}).filter(Boolean);
-  }catch(e){if(e&&e.code==='ENOENT')return [];throw e}
+let outboxDrain;
+export function drainOutbox({max=50}={}){
+  if(!outboxDrain)outboxDrain=deliverOutbox(max).finally(()=>{outboxDrain=null;});
+  return outboxDrain;
 }
-async function outboxRewrite(entries){
-  const tmp=`${OUTBOX}.tmp-${process.pid}-${crypto.randomUUID()}`;
-  await fs.writeFile(tmp,entries.map(e=>JSON.stringify(e)).join('\n')+(entries.length?'\n':''));
-  await fs.rename(tmp,OUTBOX);
-}
-export async function drainOutbox({max=50}={}){
-  if(outboxDraining)return {drained:0,pending:null,skipped:'already_draining'};
-  outboxDraining=true;
-  try{
-    const entries=await outboxRead();
-    if(!entries.length)return {drained:0,pending:0};
-    if(!bridgeConfigured())return {drained:0,pending:entries.length,reason:'BRIDGE_NOT_CONFIGURED'};
-    const keep=[];let drained=0;
-    for(const e of entries){
-      if(drained>=max){keep.push(e);continue}
+async function deliverOutbox(max){
+  if(!bridgeConfigured())return {drained:0,pending:licenseStore.pendingBridge(),reason:'BRIDGE_NOT_CONFIGURED'};
+  let drained=0;
+  for(let i=0;i<max;){
+    const now=Date.now();
+    if(!licenseStore.hasReadyBridge(now))break;
+    const jobs=licenseStore.write(tx=>tx.leaseBridge(now,Math.max(30_000,BRIDGE_TIMEOUT_MS*2),Math.min(8,max-i)));
+    if(!jobs.length)break;
+    i+=jobs.length;
+    const results=await Promise.all(jobs.map(async ({entry,token,attempts})=>{
       try{
-        await bridgeRequest(e.route,{method:'POST',payload:e.payload,idempotencyKey:e.id});
-        drained++;
-      }catch(err){
-        keep.push({...e,attempts:Number(e.attempts||0)+1,lastError:String(err?.message||err)});
+        const key=normalizeLicense(entry.license);
+        const leases=entry.route===BRIDGE_CONFIG_ROUTE?await readJson(MANAGER_LEASES,{}):{};
+        const payload=licenseStore.read(tx=>{
+          const lic=tx.getLicense(key);
+          if(!lic)return tx.isDeleted(key)&&entry.route===BRIDGE_LICENSE_ROUTE
+            ?{license:key,active:false,account:'',resetAccount:true}:null;
+          if(entry.route===BRIDGE_LICENSE_ROUTE)return {
+            license:key,active:licenseStatusFor(lic)==='ACTIVE',account:String(lic.account||''),
+            customer:String(lic.customer||''),expiresAt:lic.expiresAt??null,resetAccount:lic.bridgeAccountReset===true
+          };
+          if(entry.route!==BRIDGE_CONFIG_ROUTE)throw Error('UNRECOGNIZED_BRIDGE_OUTBOX_ROUTE');
+          const lease=leases[key];
+          return {license:key,config:{
+            ...configFrom(tx,key,lic),
+            ...(lease?{managerInstanceId:lease.instanceId,managerGeneration:lease.generation,
+              managerLeaseUntil:Math.floor(lease.expiresAt/1000),managerAccount:lease.account||'',
+              managerSymbol:lease.symbol||'',managerMagic:lease.magic||0}:{})
+          },commandRevision:Number(lic.commandRevision||0)};
+        });
+        if(payload){
+          // A retried job may now reflect a newer local revision. Give changed
+          // payloads distinct remote idempotency keys while preserving retry IDs.
+          const id=crypto.createHash('sha256').update(entry.id).update(JSON.stringify(payload)).digest('hex');
+          await bridgeRequest(entry.route,{method:'POST',payload,idempotencyKey:id});
+        }
+        return {entry,token};
+      }catch{
+        return {entry,token,retryAt:Date.now()+Math.min(60_000,1000*2**Math.min(attempts,6))};
       }
-    }
-    await outboxRewrite(keep);
-    return {drained,pending:keep.length};
-  }finally{outboxDraining=false}
+    }));
+    licenseStore.write(tx=>{
+      for(const {entry,token,retryAt} of results){
+        if(retryAt)tx.retryBridge(entry.id,token,retryAt);
+        else if(tx.completeBridge(entry.id,token))drained++;
+      }
+    });
+  }
+  return {drained,pending:licenseStore.pendingBridge()};
+}
+async function flushBridgeUpdate(){
+  if(!bridgeConfigured())return null;
+  const result=await drainOutbox();
+  // A previously active drain may have reached its final empty read before
+  // this transaction committed. Give the new entry a chance to be dispatched.
+  if(licenseStore.hasReadyBridge(Date.now()))return drainOutbox();
+  return result;
 }
 
 //======================= bridge transport =============================
@@ -431,47 +479,6 @@ async function bridgeRequest(route,{method='GET',payload,idempotencyKey,timeoutM
   }
   return data;
 }
-async function syncBridgeLicense(key,lic,{resetAccount=false,queueOnFailure=false}={}){
-  if(!bridgeConfigured())return null;
-  const payload={
-    license:normalizeLicense(key),active:licenseStatusFor(lic)==='ACTIVE',account:String(lic?.account||''),
-    customer:String(lic?.customer||''),expiresAt:lic?.expiresAt??null,resetAccount:Boolean(resetAccount)
-  };
-  try{return await bridgeRequest('/api/cloud/apex/bridge/license/upsert',{method:'POST',payload})}
-  catch(e){
-    if(!queueOnFailure)throw e;
-    await outboxAppend({route:'/api/cloud/apex/bridge/license/upsert',payload,kind:'license',license:normalizeLicense(key)});
-    return {queued:true,reason:String(e?.message||e)};
-  }
-}
-async function syncBridgeConfig(key,config,commandRevision=0,{queueOnFailure=false,extra={}}={}){
-  if(!bridgeConfigured())return null;
-  const leases=await readJson(MANAGER_LEASES,{}).catch(()=>({}));
-  const lease=leases[normalizeLicense(key)]||null;
-  const payload={
-    license:normalizeLicense(key),
-    config:{
-      ...clean(config),
-      ...(lease?{
-        managerInstanceId:lease.instanceId,
-        managerGeneration:lease.generation,
-        managerLeaseUntil:Math.floor(lease.expiresAt/1000),
-        managerAccount:lease.account||'',
-        managerSymbol:lease.symbol||'',
-        managerMagic:lease.magic||0
-      }:{}),
-      ...extra
-    },
-    commandRevision:Number(commandRevision||0)
-  };
-  try{return await bridgeRequest('/api/cloud/apex/bridge/config/upsert',{method:'POST',payload})}
-  catch(e){
-    if(!queueOnFailure)throw e;
-    await outboxAppend({route:'/api/cloud/apex/bridge/config/upsert',payload,kind:'config',license:normalizeLicense(key)});
-    return {queued:true,reason:String(e?.message||e)};
-  }
-}
-
 const MANAGER_LEASE_MS=45_000;
 export function nextManagerLease(current,claim,now=Date.now()){
   const instanceId=String(claim?.instanceId||'').trim();
@@ -509,9 +516,9 @@ async function reconcileManagerLeases(){
     if(!nxt.changed)continue;
     leases[key]=nxt.lease;
     updated++;
-    await syncBridgeConfig(key,await getLicenseConfig(key),Number(lic.commandRevision||0),{queueOnFailure:true}).catch(()=>null);
+    licenseStore.write(tx=>enqueueBridge(tx,key,BRIDGE_CONFIG_ROUTE));
   }
-  if(updated) await atomic(MANAGER_LEASES,leases);
+  if(updated){await atomic(MANAGER_LEASES,leases);await flushBridgeUpdate();}
   return {checked,updated};
 }
 async function readBridgeStatus(key){
@@ -540,29 +547,77 @@ async function readBridgeEventsUntilKnown(key,known,{maxPages=20,limit=250}={}){
   }
   return out;
 }
-async function recoverLicensesFromBridge(){
-  if(!bridgeConfigured())return {recovered:0,reason:'BRIDGE_NOT_CONFIGURED'};
-  const remote=await readBridgeLicenses();const rows=Array.isArray(remote?.licenses)?remote.licenses:[];
-  const licenses=await readLicenses();const configs=await readLicenseConfigs();let recovered=0;
-  for(const row of rows){
-    const key=normalizeLicense(row.license);if(!key)continue;
-    const status=row.active===true?'ACTIVE':'DISABLED';
-    if(!licenses[key]){
-      licenses[key]={status,account:String(row.account||''),customer:String(row.customer||''),expiresAt:row.expiresAt??null,
-        commandRevision:0,createdAt:row.createdAt||new Date().toISOString(),updatedAt:row.updatedAt||new Date().toISOString(),source:'XAUCLOUD_MONGO_RECOVERY'};
-      recovered++;
-    }else{
-      licenses[key].status=status;licenses[key].account=String(row.account||licenses[key].account||'');
-      if(row.expiresAt!==undefined)licenses[key].expiresAt=row.expiresAt;
-    }
-    const st=await readBridgeStatusSafe(key);
-    if(st.ok&&st.data?.configExists){
-      const remoteRev=Number(st.data.commandRevision||0),localRev=Number(licenses[key].commandRevision||0);
-      if(remoteRev>=localRev){configs[key]=clean(st.data.config||{});licenses[key].commandRevision=remoteRev;licenses[key].configHash=configHash(configs[key]);}
-    }
+let bridgeRecovery;
+function recoverLicensesFromBridge(){
+  if(!bridgeConfigured())return Promise.resolve({recovered:0,reason:'BRIDGE_NOT_CONFIGURED'});
+  if(!bridgeRecovery)bridgeRecovery=recoverBridgeRecords().finally(()=>{bridgeRecovery=null;});
+  return bridgeRecovery;
+}
+async function recoverBridgeRecords(){
+  const remote=await readBridgeLicenses();
+  if(remote?.ok!==true||!Array.isArray(remote.licenses))throw bridgeFailure('INVALID_BRIDGE_LICENSE_LIST');
+  let recovered=0,conflicts=0;
+  const report=(key,reason)=>{
+    conflicts++;
+    console.warn(JSON.stringify({type:'APEX_BRIDGE_CONFLICT',license:diagnosticIdentity(key),reason}));
+  };
+  const counts=new Map();
+  for(const row of remote.licenses){
+    const key=normalizeLicense(row?.license);
+    counts.set(key,(counts.get(key)||0)+1);
   }
-  if(rows.length){await writeLicenses(licenses);await atomic(LICENSE_CONFIGS,configs);}
-  return {recovered,total:rows.length};
+  // Apex owns local accounts, restrictions and config. The authenticated
+  // XauCloud Apex mirror supplies disaster-recovery seeds for absent records.
+  for(const row of remote.licenses){
+    const key=normalizeLicense(row?.license);
+    if(!key||counts.get(key)!==1||typeof row.active!=='boolean'||
+       (row.expiresAt!=null&&!Number.isFinite(Date.parse(row.expiresAt)))){
+      report(key,'INVALID_OR_DUPLICATE_MIRROR_LICENSE');continue;
+    }
+    const mirror=await readBridgeStatusSafe(key);
+    if(!mirror.ok)continue;
+    const remoteLicense=mirror.data?.license;
+    const remoteAccount=String(row.account||'').trim();
+    const remoteExpiration=row.expiresAt??null;
+    if(remoteLicense?.exists!==true||remoteLicense.active!==row.active||
+       String(remoteLicense.account||'').trim()!==remoteAccount||
+       (remoteLicense.expiresAt!==undefined&&remoteLicense.expiresAt!==remoteExpiration)){
+      report(key,'INCONSISTENT_MIRROR_LICENSE');continue;
+    }
+    const revision=Number(mirror.data.commandRevision||0);
+    const rawConfig=mirror.data.config;
+    const validConfig=mirror.data.configExists===true&&rawConfig&&typeof rawConfig==='object'&&
+      !Array.isArray(rawConfig)&&typeof rawConfig.armed==='boolean'&&Number.isSafeInteger(revision)&&revision>=0;
+    const config=validConfig?clean(rawConfig):null;
+    const status=row.active?'ACTIVE':'DISABLED';
+    const result=licenseStore.write(tx=>{
+      const local=tx.getLicense(key);
+      if(tx.isDeleted(key))return 'DELETED_LOCAL_LICENSE';
+      if(local){
+        if(local.status!==status||String(local.account||'').trim()!==remoteAccount||
+           (local.expiresAt??null)!==remoteExpiration)return 'LOCAL_LICENSE_DIFFERS';
+        const localConfig=tx.getConfig(key);
+        const localRevision=Number(local.commandRevision||0);
+        if(config&&revision===localRevision&&configHash(config)!==configHash(clean({...initialConfig,...localConfig}))){
+          return 'EQUAL_REVISION_DIFFERENT_CONFIG';
+        }
+        if(config&&revision>localRevision)return 'MIRROR_REVISION_AHEAD_OF_APEX';
+        return null;
+      }
+      // An orphaned config is evidence of pre-existing local activity. It
+      // needs operator reconciliation, as does a mirror without saved config.
+      if(tx.getConfig(key)!==null||!config)return 'UNVERIFIED_RECOVERY_CONFIG';
+      const now=new Date().toISOString();
+      tx.setLicense(key,{status,account:remoteAccount,customer:String(row.customer||''),expiresAt:remoteExpiration,
+        commandRevision:revision,configHash:configHash(config),pendingCommand:config.armed?'ARM':'DISARM',
+        commandUpdatedAt:now,createdAt:row.createdAt||now,updatedAt:now,source:'XAUCLOUD_MONGO_RECOVERY'});
+      tx.setConfig(key,config);
+      return 'RECOVERED';
+    });
+    if(result==='RECOVERED')recovered++;
+    else if(result)report(key,result);
+  }
+  return {recovered,conflicts,total:remote.licenses.length};
 }
 
 // Server-side notification reconciler. The website does NOT need to be open.
@@ -592,51 +647,40 @@ async function reconcileNotificationBridgeEvents(){
 //======================= config persistence ===========================
 // APEX-AUDIT-020: optimistic concurrency. A caller that read revision N and tries to
 // write on top of revision N+1 is refused with 409 instead of silently clobbering.
-async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision=null,strict=true}={}){
-  return withLock('cfg:'+key,async()=>{
-    const all=await readLicenseConfigs();
-    const prev=await getLicenseConfig(key);
-    const licenses=await readLicenses();
-    const lic=licenses[key];
-    if(!lic)throw Object.assign(new Error('license_not_found'),{httpStatus:404});
-    if(partial && partial.accountProfile==='UNLIMITED' && !licenseAllowsUnlimited(lic))
-      throw Object.assign(new Error('UNLIMITED_NOT_ENTITLED'),{httpStatus:403,
-        detail:{licenseTier:lic.licenseTier||lic.accountProfile||'NORMAL'}});
-    const currentRevision=Number(lic.commandRevision||0);
-    if(expectedRevision!==null&&Number(expectedRevision)!==currentRevision)
-      throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{expectedRevision:Number(expectedRevision),currentRevision}});
-
-    const v=validateConfig(partial,prev);
-    if(strict&&!v.ok)throw Object.assign(new Error('invalid_config'),{httpStatus:400,detail:{errors:v.errors}});
-    const next=clean(v.config);
-    if(next.accountProfile==='UNLIMITED' && !licenseAllowsUnlimited(lic)){
-      if(partial && partial.accountProfile==='UNLIMITED')
-        throw Object.assign(new Error('UNLIMITED_NOT_ENTITLED'),{httpStatus:403,
-          detail:{licenseTier:lic.licenseTier||lic.accountProfile||'NORMAL'}});
-      next.accountProfile='NORMAL';
-    }
-    const revision=bumpRevision?currentRevision+1:currentRevision;
-    all[key]=next;
-
-    // Local commit FIRST, remote delivery afterwards through the durable outbox.
-    await atomic(LICENSE_CONFIGS,all);
-    if(bumpRevision){
-      await withLock('lic:'+key,async()=>{
-        const latest=await readLicenses(),current=latest[key];
-        if(!current)throw Object.assign(new Error('license_not_found'),{httpStatus:404});
-        current.commandRevision=revision;
-        current.pendingCommand=next.armed?'ARM':'DISARM';
-        current.commandUpdatedAt=new Date().toISOString();
-        current.updatedAt=current.commandUpdatedAt;
-        current.configHash=configHash(next);
-        await writeLicenses(latest);
-      });
-    }
-    if(APEX4_NATIVE_PREVIEW)return {config:next,revision,configHash:configHash(next),delivery:{status:'NATIVE_LOCAL_SAVED',localSaved:true}};
-    const delivery=await syncBridgeConfig(key,next,revision,{queueOnFailure:true});
-    return {config:next,revision,configHash:configHash(next),
-      delivery:classifyConfigDelivery(delivery,bridgeConfigured())};
-  });
+function persistLicenseConfig(tx,key,lic,patch,{expectedRevision=null,strict=true,allowInactive=false}={}){
+  if(!lic)throw Object.assign(new Error('license_not_found'),{httpStatus:404});
+  const status=licenseStatusFor(lic);
+  if(!allowInactive&&status!=='ACTIVE')throw Object.assign(new Error(status),{httpStatus:403});
+  const prev=configFrom(tx,key,lic);
+  if(patch?.accountProfile==='UNLIMITED'&&!licenseAllowsUnlimited(lic))
+    throw Object.assign(new Error('UNLIMITED_NOT_ENTITLED'),{httpStatus:403,
+      detail:{licenseTier:lic.licenseTier||lic.accountProfile||'NORMAL'}});
+  const currentRevision=Number(lic.commandRevision||0);
+  if(expectedRevision!==null&&Number(expectedRevision)!==currentRevision)
+    throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{expectedRevision:Number(expectedRevision),currentRevision}});
+  const validated=validateConfig(patch,prev);
+  if(strict&&!validated.ok)throw Object.assign(new Error('invalid_config'),{httpStatus:400,detail:{errors:validated.errors}});
+  const next=clean(validated.config);
+  if(next.accountProfile==='UNLIMITED'&&!licenseAllowsUnlimited(lic))next.accountProfile='NORMAL';
+  return commitLicenseCommand(tx,key,lic,next);
+}
+function commitLicenseCommand(tx,key,lic,next){
+  const revision=Number(lic.commandRevision||0)+1;
+  const hash=configHash(next);
+  const now=new Date().toISOString();
+  Object.assign(lic,{commandRevision:revision,pendingCommand:next.armed?'ARM':'DISARM',
+    commandUpdatedAt:now,updatedAt:now,configHash:hash});
+  tx.setConfig(key,next);
+  tx.setLicense(key,lic);
+  enqueueBridge(tx,key,BRIDGE_CONFIG_ROUTE);
+  return {config:next,revision,configHash:hash};
+}
+async function saveLicenseConfig(key,partial,options){
+  const saved=licenseStore.write(tx=>persistLicenseConfig(tx,key,tx.getLicense(key),partial,options));
+  if(APEX4_NATIVE_PREVIEW)return {...saved,delivery:{status:'NATIVE_LOCAL_SAVED',localSaved:true}};
+  const sync=await flushBridgeUpdate();
+  const delivery=sync?.pending?{queued:true,reason:'BRIDGE_RETRY_PENDING'}:sync;
+  return {...saved,delivery:classifyConfigDelivery(delivery,bridgeConfigured())};
 }
 
 //======================= startup reconciliation =======================
@@ -676,16 +720,22 @@ export async function syncAllLicensesAtStartup(){
       console.error(`APEX_LICENSE_RECOVERY_SKIPPED reason=${recovery.reason}`);
     else if(recovery?.recovered)
       console.log(`APEX_LICENSE_RECOVERY_OK recovered=${recovery.recovered} of=${recovery.total}`);
-    const licenses=await readLicenses();
-    for(const [rawKey,lic] of Object.entries(licenses)){
-      const key=normalizeLicense(rawKey);
-      if(!key)continue;
-      await syncBridgeLicense(key,lic);
-      await syncBridgeConfig(key,await getLicenseConfig(key),Number(lic.commandRevision||0));
+    const licenses=licenseStore.allLicenses();
+    licenseStore.write(tx=>{
+      for(const key of Object.keys(licenses)){
+        if(!tx.getLicense(key))continue;
+        enqueueBridge(tx,key,BRIDGE_LICENSE_ROUTE);
+        enqueueBridge(tx,key,BRIDGE_CONFIG_ROUTE);
+      }
+    });
+    const delivery=await drainOutbox({max:Math.max(50,Object.keys(licenses).length*2)});
+    if(delivery.pending)throw bridgeFailure('XAUCLOUD_BRIDGE_SYNC_PENDING',502);
+    for(const key of Object.keys(licenses)){
+      const lic=licenseStore.getLicense(key);
+      if(!lic)continue;
       const check=await bridgeSelfTest(key,lic);
       if(!check.mirrorExists||!check.activeMatches||!check.accountBindingCompatible||!check.bridgeConfigExists)
         throw bridgeFailure('XAUCLOUD_BRIDGE_SELF_TEST_FAILED',502,{license:maskLicense(key),check});
-      console.log(`APEX_BRIDGE_SYNC_OK license=${maskLicense(key)} active=${check.localActive} accountBound=${Boolean(check.remoteAccount)} config=true`);
     }
     bridgeSyncState.licenses=Object.keys(licenses).length;
     bridgeSyncState.status='OK';bridgeSyncState.finishedAt=new Date().toISOString();
@@ -702,75 +752,98 @@ export async function syncAllLicensesAtStartup(){
 // APEX-AUDIT-022: ONE binding policy for every EA-facing route (canonical and legacy).
 // Expiry is checked here on every request; the first non-empty account atomically
 // claims an unbound license, and every later request must match it exactly.
-async function validateEa(licenseKey,account,{claim=true}={}){
-  const key=normalizeLicense(licenseKey),accountS=String(account||'').trim();
-  return withLock('lic:'+key,async()=>{
-    const licenses=await readLicenses();
-    const lic=licenses[key];
-    const status=licenseStatusFor(lic);
-    if(status!=='ACTIVE')return {ok:false,status,key,licenses};
-    const bound=String(lic.account||'').trim();
-    if(bound){
-      if(!accountS)return {ok:false,status:'ACCOUNT_REQUIRED',key,licenses};
-      if(bound!==accountS)return {ok:false,status:'ACCOUNT_MISMATCH',key,licenses};
-      return {ok:true,status:'ACTIVE',key,lic,licenses};
-    }
-    // Unbound: atomic first-claim inside the per-license lock (matches the canonical
-    // XauCloud resolveMonitorLicense semantics -- a blank account no longer silently
-    // lets an unlimited number of different MT5 accounts share one license).
-    if(!accountS)return {ok:false,status:'ACCOUNT_REQUIRED',key,licenses};
-    if(claim){
-      lic.account=accountS;
-      lic.activatedAt=lic.activatedAt||new Date().toISOString();
-      lic.updatedAt=new Date().toISOString();
-      licenses[key]=lic;
-      await writeLicenses(licenses);
-      if(!APEX4_NATIVE_PREVIEW)await syncBridgeLicense(key,lic,{queueOnFailure:true}).catch(()=>null);
-      console.log(`APEX_LICENSE_FIRST_CLAIM license=${maskLicense(key)} account=${accountS}`);
-    }
-    return {ok:true,status:'ACTIVE',key,lic,licenses,claimed:claim};
-  });
-}
-async function stampHeartbeat(v,payload){
-  return withLock('lic:'+v.key,async()=>{
+function checkEa(tx,key,account,{claim=false}={}){
+  const lic=tx.getLicense(key);
+  const status=licenseStatusFor(lic);
+  if(status!=='ACTIVE')return {ok:false,status,key,account};
+  if(!account)return {ok:false,status:'ACCOUNT_REQUIRED',key,account};
+  const bound=String(lic.account||'').trim();
+  if(bound&&bound!==account)return {ok:false,status:'ACCOUNT_MISMATCH',key,account};
+  if(!bound&&claim){
     const now=new Date().toISOString();
-    const licenses=await readLicenses();
-    const lic=licenses[v.key]||v.lic;
-    lic.lastSeen=now;
-    lic.lastAccount=String(payload.account??payload.account_number??'');
-    lic.broker=String(payload.broker||payload.broker_server||'').slice(0,120);
-    lic.server=String(payload.server||payload.broker_server||'').slice(0,120);
-    lic.currency=String(payload.currency||'').slice(0,20);
-    lic.eaVersion=String(payload.eaVersion||payload.version||payload.ea_version||'').slice(0,120);
-    lic.buildId=String(payload.buildId||payload.build_id||'').slice(0,40);
-    lic.tradeMode=Number(payload.tradeMode||0);
-    lic.symbol=String(payload.symbol||'').slice(0,40);
-    lic.balance=Number(payload.balance||0);
-    lic.equity=Number(payload.equity||0);
-    lic.freeMargin=Number(payload.freeMargin??payload.free_margin??0);
-    lic.marginLevel=Number(payload.marginLevel??payload.margin_level??0);
-    lic.openPositions=Number(payload.openPositions??payload.open_positions??0);
-    lic.basketVolume=Number(payload.basketVolume??payload.basket_volume??0);
-    lic.campaignActive=Boolean(payload.campaignActive??payload.campaign_active);
-    lic.campaignState=String(payload.campaignState||payload.campaign_state||'').slice(0,20);
-    lic.layers=Number(payload.layers||0);
-    // APEX-AUDIT-018: what the EA has actually APPLIED, kept separate from what the
-    // dashboard DESIRES. These two are rendered independently.
-    lic.appliedRevision=Number(payload.appliedRevision??payload.applied_revision??lic.appliedRevision??0);
-    lic.appliedConfigHash=String(payload.configHash||payload.config_hash||lic.appliedConfigHash||'').slice(0,64);
-    lic.terminalConnected=payload.terminalConnected??payload.mt5_connected??null;
-    lic.terminalTradeAllowed=payload.terminalTradeAllowed??payload.trading_allowed??null;
-    lic.eaTradeAllowed=payload.eaTradeAllowed??payload.algo_trading??null;
-    lic.observerOnly=Boolean(payload.observerOnly??payload.observer_only);
-    lic.preflightBlock=String(payload.preflightBlock||payload.preflight_block||'').slice(0,64);
-    lic.scanGate=String(payload.scanGate||payload.scan_gate||'').slice(0,64);
-    lic.instanceId=String(payload.instance_id||payload.instanceId||lic.instanceId||'').slice(0,120);
-    lic.magic=Number(payload.magic??lic.magic??0);
+    setAccountBinding(lic,account,now);
     lic.updatedAt=now;
-    licenses[v.key]=lic;
-    await writeLicenses(licenses);
-    v.licenses=licenses;v.lic=lic;
-    return lic;
+    lic.bridgeAccountReset=false;
+    tx.setLicense(key,lic);
+    enqueueBridge(tx,key,BRIDGE_LICENSE_ROUTE);
+  }
+  return {ok:true,status:'ACTIVE',key,account,lic,epoch:bindingEpoch(lic),claimed:!bound&&claim};
+}
+function currentEa(tx,v){
+  const result=checkEa(tx,v.key,v.account);
+  if(!result.ok)return result;
+  if(result.epoch!==v.epoch||String(result.lic.account||'').trim()!==v.account)
+    return {...result,ok:false,status:'ACCOUNT_MISMATCH'};
+  return result;
+}
+function validateEa(licenseKey,account,{claim=true}={}){
+  const key=normalizeLicense(licenseKey),accountS=String(account||'').trim();
+  let result=checkEa(licenseStore,key,accountS);
+  if(claim&&result.ok&&!String(result.lic.account||'').trim()){
+    result=licenseStore.write(tx=>checkEa(tx,key,accountS,{claim:true}));
+    if(result.claimed&&!APEX4_NATIVE_PREVIEW)void flushBridgeUpdate().catch(()=>{});
+  }
+  return result;
+}
+function requireCurrentEa(tx,v){
+  const current=currentEa(tx,v);
+  if(!current.ok)throw Object.assign(new Error(current.status),{httpStatus:403});
+  return current.lic;
+}
+const HEARTBEAT_TEXT_FIELDS={
+  broker:[120,'broker','broker_server'],server:[120,'server','broker_server'],
+  currency:[20,'currency'],eaVersion:[120,'eaVersion','version','ea_version'],buildId:[40,'buildId','build_id'],
+  symbol:[40,'symbol'],campaignState:[20,'campaignState','campaign_state'],
+  preflightBlock:[64,'preflightBlock','preflight_block'],scanGate:[64,'scanGate','scan_gate'],
+  instanceId:[120,'instanceId','instance_id']
+};
+const HEARTBEAT_NUMBER_FIELDS={
+  tradeMode:['tradeMode'],balance:['balance'],equity:['equity'],freeMargin:['freeMargin','free_margin'],
+  marginLevel:['marginLevel','margin_level'],openPositions:['openPositions','open_positions'],
+  basketVolume:['basketVolume','basket_volume'],layers:['layers'],magic:['magic']
+};
+const HEARTBEAT_BOOLEAN_FIELDS={
+  terminalConnected:['terminalConnected','mt5_connected'],terminalTradeAllowed:['terminalTradeAllowed','trading_allowed'],
+  eaTradeAllowed:['eaTradeAllowed','algo_trading'],campaignActive:['campaignActive','campaign_active'],
+  observerOnly:['observerOnly','observer_only']
+};
+function updateHeartbeatFields(telemetry,payload,receivedAt){
+  const rawTime=payload.observedAt??payload.emittedAt??payload.ts;
+  const sourceAt=rawTime==null?receivedAt:Math.min(receivedAt,Date.parse(canonicalizeTimestamp(rawTime,receivedAt)));
+  if(sourceAt<(telemetry.lastHeartbeatObservation??0))return;
+  const value=names=>names.map(name=>payload[name]).find(value=>value!==null&&value!==undefined);
+  let updated=false;
+  for(const [field,[length,...names]] of Object.entries(HEARTBEAT_TEXT_FIELDS)){
+    const raw=value(names);
+    if(raw!==undefined){telemetry[field]=String(raw).slice(0,length);updated=true;}
+  }
+  for(const [field,names] of Object.entries(HEARTBEAT_NUMBER_FIELDS)){
+    const raw=numOrNull(value(names));
+    if(raw!==null){telemetry[field]=raw;updated=true;}
+  }
+  for(const [field,names] of Object.entries(HEARTBEAT_BOOLEAN_FIELDS)){
+    const raw=value(names);
+    if(typeof raw==='boolean'){telemetry[field]=raw;updated=true;}
+  }
+  const revision=numOrNull(payload.appliedRevision??payload.applied_revision);
+  const hash=payload.configHash??payload.config_hash;
+  if(Number.isSafeInteger(revision)&&revision>=Number(telemetry.appliedRevision||0)){
+    telemetry.appliedRevision=revision;
+    if(hash)telemetry.appliedConfigHash=String(hash).slice(0,64);
+    updated=true;
+  }
+  if(updated)telemetry.lastHeartbeatObservation=sourceAt;
+}
+function stampHeartbeat(v,payload){
+  return licenseStore.write(tx=>{
+    const lic=requireCurrentEa(tx,v);
+    const telemetry=tx.getTelemetry(v.key,v.epoch)||{};
+    const now=Date.now();
+    telemetry.lastSeen=new Date(now).toISOString();
+    telemetry.lastAccount=v.account;
+    updateHeartbeatFields(telemetry,payload,now);
+    tx.setTelemetry(v.key,v.epoch,telemetry);
+    return {lic,config:configFrom(tx,v.key,lic)};
   });
 }
 
@@ -785,7 +858,7 @@ function eventId(e){
     .update([e.ts||e.emittedAt||'',e.type||'',e.campaignId||'',e.layer??'',e.revision??'',e.account||''].join('|'))
     .digest('hex');
 }
-async function appendEvent(e){
+async function appendEvent(e,{notify=true}={}){
   await fs.mkdir(DATA,{recursive:true});
   const row={...e};
   row.ts=canonicalizeTimestamp(e.ts||e.emittedAt);
@@ -793,18 +866,14 @@ async function appendEvent(e){
   row.eventId=eventId(row);
   await fs.appendFile(EVENTS,JSON.stringify(row)+'\n');
   // Push is best-effort and fully decoupled from trading/event acceptance.
-  NOTIFICATIONS.ingest(row).catch(err=>console.error('APEX_PUSH_INGEST_FAILED',String(err?.message||err)));
+  if(notify)NOTIFICATIONS.ingest(row).catch(err=>console.error('APEX_PUSH_INGEST_FAILED',String(err?.message||err)));
   return row;
 }
-const nativeAlertSeen=new Map();
-async function recordNativeSignalAlert(key,alert){
-  if(nativeAlertSeen.has(alert.eventId))return;
-  return withLock('native-alert:'+key,async()=>{
-    if(nativeAlertSeen.has(alert.eventId))return;
-    const previous=(await allEvents()).some(e=>e.eventId===alert.eventId&&normalizeLicense(e.license)===key);
-    if(!previous)await appendEvent(alert);
-    nativeAlertSeen.set(alert.eventId,true);
-    while(nativeAlertSeen.size>4096)nativeAlertSeen.delete(nativeAlertSeen.keys().next().value);
+async function recordNativeAlert(key,alert){
+  await withLock('native-alert:'+key,async()=>{
+    const previous=(await allEvents()).find(e=>e.eventId===alert.eventId&&normalizeLicense(e.license)===key);
+    const row=previous||await appendEvent(alert,{notify:false});
+    await NOTIFICATIONS.ingest(row);
   });
 }
 async function allEvents(){
@@ -1167,22 +1236,78 @@ function settingsView(c){return {
 }}
 
 //======================= dashboard projection =========================
+function nativeExecutionView(tx,key,lic,cfg,now=Date.now()){
+  const active=licenseStatusFor(lic,now)==='ACTIVE';
+  const epoch=bindingEpoch(lic);
+  const telemetry=lic?.account?tx.getTelemetry(key,epoch):null;
+  const diagnostic=tx.getDiagnostic(key);
+  const lastContact=telemetry?.lastNativeContact??null;
+  const observed=active?telemetry?.nativeBasket:null;
+  const fresh=Boolean(observed&&now-observed.observedAt<=8000&&now>=observed.observedAt);
+  const contactFresh=Boolean(active&&lastContact!==null&&now>=lastContact&&now-lastContact<=8000);
+  const lastGrant=diagnostic?.lastControlAuthorization;
+  const grantAt=Date.parse(lastGrant?.at);
+  const authorizationCurrent=observed?.controlFresh==null?null:Boolean(active&&lastGrant?.epoch===epoch&&
+    lastGrant.revision===Number(lic.commandRevision||0)&&now>=grantAt&&now-grantAt<AUTHORIZATION_VALIDITY_MS);
+  const strategy=nativeStrategy(lic?.nativeStrategy),stopLoss=nativeStopLoss(lic?.nativeStopLoss);
+  const native=fresh?observed:null;
+  const control=nativeControlState(native,cfg?.armed===true,strategy,{stopLoss,authorizationCurrent});
+  return {native,observed,fresh,lastContact,contactFresh,control,strategy,stopLoss,diagnostic,epoch,telemetry};
+}
+function adminExecutionHealth(tx,key,lic){
+  let config;
+  try{config=configFrom(tx,key,lic);}
+  catch(error){if(error.message!=='CONFIGURATION_UNAVAILABLE')throw error;}
+  const view=nativeExecutionView(tx,key,lic,config);
+  const {native,control,diagnostic,epoch}=view;
+  const sameBinding=diagnostic?.lastSuccessfulAuthorization?.epoch===epoch;
+  return {
+    broker:view.observed?.broker??view.telemetry?.broker??null,
+    accountMode:view.observed?.environment??null,
+    eaVersion:view.observed?.eaVersion??view.telemetry?.eaVersion??null,
+    lastTerminalContact:view.lastContact??view.telemetry?.lastSeen??null,
+    lastSuccessfulAuthorization:sameBinding?diagnostic.lastSuccessfulAuthorization:null,
+    lastFailedAuthorization:diagnostic?.lastFailedAuthorization??null,
+    latestDiagnostic:diagnostic?.latestDiagnostic??null,
+    dashboardArmed:config?.armed??null,
+    terminalExecutionAllowed:control.terminalPermission,
+    authorizationFresh:control.authorizationFresh,
+    remoteArmed:control.remoteArmed,
+    desiredStrategy:view.strategy,appliedStrategy:native?.strategy??null,
+    outlookAvailability:config?control.strategies.outlook:null,pullbackAvailability:config?control.strategies.pullback:null,
+    desiredStopLoss:view.stopLoss,appliedStopLoss:native?.stopLossMode??null,
+    terminalDiagnostic:native?.pullbackDiagnostic??native?.diagnostic??null,
+    lastMarketObservation:view.telemetry?.lastMarketObservation??null,
+    lastAcknowledgedConfiguration:view.telemetry?.lastConfigObservation??null,
+    lastReportedPermission:view.telemetry?.lastPermissionObservation??null,
+    lastReportedPosition:view.telemetry?.lastPositionObservation??null
+  };
+}
 async function buildMe(key){
-  const licenses=await readLicenses(),lic=licenses[key],status=licenseStatusFor(lic),cfg=await getLicenseConfig(key);
-  const desiredHash=configHash(cfg);
-  const release=await RELEASE_STORE.status();
   const nativePreview=APEX4_NATIVE_PREVIEW;
-  const native=lic?.nativeBasket;
-  const nativeFresh=!!native&&Date.now()-native.observedAt<=8000&&Date.now()>=native.observedAt;
-  const outlookKnowledge=nativePreview?{source:'XAUCLOUD_PUBLIC_OUTLOOK',...(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null})}:null;
-  const nativeMode=nativePreview?nativeStrategy(lic?.nativeStrategy):null;
-  const marketAnalysis=nativePreview?explainNativeMarket({basket:native||null,fresh:nativeFresh,strategy:nativeMode,outlook:outlookKnowledge,armed:cfg.armed===true,blockedReason:nativeControlState(nativeFresh?native:null,cfg.armed===true,nativeMode).blockedReason}):null;
+  const [release,outlook]=await Promise.all([
+    RELEASE_STORE.status(),
+    nativePreview&&bridgeConfigured()?publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}
+  ]);
+  const outlookKnowledge=nativePreview?{source:'XAUCLOUD_PUBLIC_OUTLOOK',...outlook}:null;
+  const {lic,status,cfg,view}=licenseStore.read(tx=>{
+    const current=tx.getLicense(key);
+    const status=licenseStatusFor(current);
+    const cfg=status==='ACTIVE'?configFrom(tx,key,current):initialConfig;
+    const lic=withCurrentTelemetry(current,tx.getTelemetry(key,bindingEpoch(current)));
+    return {lic,status,cfg,view:APEX4_NATIVE_PREVIEW?nativeExecutionView(tx,key,current,cfg):null};
+  });
+  const desiredHash=configHash(cfg);
+  const native=view?.native,nativeFresh=view?.fresh===true;
+  const nativeMode=view?.strategy;
+  const marketAnalysis=nativePreview?explainNativeMarket({basket:view.observed,fresh:nativeFresh,strategy:nativeMode,
+    outlook:outlookKnowledge,armed:cfg.armed===true,control:view.control}):null;
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
-    strategy:nativeMode,appliedStrategy:nativeFresh?native.strategy:null,
-    stopLoss:nativeStopLoss(lic?.nativeStopLoss),appliedStopLoss:nativeFresh?native.stopLossMode??null:null,stopLossControl:nativeFresh?native.stopLossControl===true:null,
-    fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
+    strategy:nativeMode,appliedStrategy:native?.strategy??null,
+    stopLoss:view.stopLoss,appliedStopLoss:native?.stopLossMode??null,stopLossControl:native?.stopLossControl??null,
+    fresh:nativeFresh,basket:native,control:view.control,hoursWAT:PUBLIC_OUTLOOK_HOURS,
     outlookKnowledge,marketAnalysis,
-    execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
+    execution:'LIVE_AND_DEMO',accountEnvironment:native?.environment??null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
   const base={key,status,account:lic?.account||null,lastAccount:lic?.lastAccount||null,
     accountProfile:cfg.accountProfile,licenseTier:lic?.licenseTier||lic?.accountProfile||null,
@@ -1195,10 +1320,11 @@ async function buildMe(key){
 
   if(nativePreview){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
-    return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
-      armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
-      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at}},
-      account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
+    return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:view.lastContact===null,
+      armed:cfg.armed,mt5:{status:view.contactFresh?'CONNECTED':view.lastContact!==null?'STALE':'DISCONNECTED',
+        lastSeen:view.lastContact!==null?new Date(view.lastContact).toISOString():null},
+      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...view.control,asOf:at}},
+      account:{account:lic.account||null,currency:native?.currency??null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
       astra:await ASTRA.status(key).catch(()=>({status:'AI_ERROR',hasKey:false})),
@@ -1206,11 +1332,17 @@ async function buildMe(key){
   }
   const bridge=await readBridgeStatusSafe(key);
   const remote=bridge.data;
-  const remoteLastSeen=remote?.mt5?.lastSeen||null;
+  const rawHeartbeat=remote?.heartbeat&&typeof remote.heartbeat==='object'?remote.heartbeat:null;
+  const reportedAccount=String(rawHeartbeat?.account_number||remote?.license?.account||'').trim();
+  const remoteAt=remote?.mt5?.lastSeen||null;
+  const associationValid=lic.account
+    ?reportedAccount===String(lic.account).trim()&&(!lic.activatedAt||Date.parse(remoteAt)>=Date.parse(lic.activatedAt))
+    :bindingEpoch(lic)===0;
+  const remoteLastSeen=associationValid?remoteAt:null;
   const lastSeen=newerIso(remoteLastSeen,lic.lastSeen||null);
   const mt5=classifyMt5(lastSeen);
-  const hb=(remote?.heartbeat&&typeof remote.heartbeat==='object')?remote.heartbeat:null;
-  const remoteAccount=String(remote?.license?.account||'').trim();
+  const hb=associationValid?rawHeartbeat:null;
+  const remoteAccount=associationValid?String(remote?.license?.account||'').trim():'';
 
   // APEX-AUDIT-017: ingest the canonical page into the durable local log, then project
   // from the FULL reconciled log rather than from the remote's latest-60 window.
@@ -1328,8 +1460,7 @@ function genLicense(){
 async function notificationSession(req,res){
   const s=verifySession(cookies(req).apex_session);
   if(!s){json(res,401,{error:'no_session'});return null}
-  const licenses=await readLicenses();
-  const status=licenseStatusFor(licenses[s.lic]);
+  const status=licenseStatusFor(licenseStore.getLicense(s.lic));
   if(status!=='ACTIVE'){clearSession(res);json(res,401,{error:'license_not_active',reason:status});return null}
   return s;
 }
@@ -1348,6 +1479,214 @@ function configEnvelope(cfg,{commandRevision=0,extra={}}={}){
     serverTime:new Date().toISOString(),...extra};
 }
 
+const AUTHORIZATION_VALIDITY_MS=15_000;
+const NATIVE_REQUEST_BUDGET_MS=780;
+const nativeObservations=[];
+let nativeObservationTimer;
+
+function diagnosticIdentity(key){
+  return crypto.createHmac('sha256',SESSION_SECRET).update(key).digest('hex').slice(0,20);
+}
+function diagnosticAccount(account){
+  return /^\d{1,20}$/.test(account)?account:(account?diagnosticIdentity(account):null);
+}
+function scheduleNativeFlush(delay=25){
+  if(nativeObservationTimer)return;
+  nativeObservationTimer=setTimeout(()=>{
+    nativeObservationTimer=null;
+    const batch=nativeObservations.slice(0,256);
+    const chat=[];
+    try{
+      licenseStore.write(tx=>{
+        for(const {key,record,grant,contact,snapshot,receivedAt,controlOnly,signalAlert,reportedQuoteAt} of batch){
+          const lic=tx.getLicense(key);
+          if(!lic)continue;
+          const diagnostic=tx.getDiagnostic(key)||{};
+          if(!diagnostic.latestDiagnostic||record.at>=diagnostic.latestDiagnostic.at)
+            diagnostic.latestDiagnostic=record;
+          if(record.reason!=='AUTHORIZATION_SUCCESS'){
+            if(!diagnostic.lastFailedAuthorization||record.at>=diagnostic.lastFailedAuthorization.at)
+              diagnostic.lastFailedAuthorization=record;
+          }
+          const epoch=bindingEpoch(lic);
+          if(grant&&epoch===grant.epoch&&String(lic.account||'').trim()===grant.account&&licenseStatusFor(lic)==='ACTIVE'){
+            if(!diagnostic.lastSuccessfulAuthorization||record.at>=diagnostic.lastSuccessfulAuthorization.at)
+              diagnostic.lastSuccessfulAuthorization={...record,epoch:grant.epoch,revision:grant.revision,armed:grant.armed};
+            // Only a control poll renews an armed v4.116 grant. A pause is applied from either endpoint.
+            if((controlOnly||!grant.armed)&&(!diagnostic.lastControlAuthorization||record.at>=diagnostic.lastControlAuthorization.at))
+              diagnostic.lastControlAuthorization={...record,epoch:grant.epoch,revision:grant.revision,armed:grant.armed};
+            const previous=tx.getTelemetry(key,epoch);
+            const next=mergeNativeObservation(previous,snapshot,{account:grant.account,startedAt:receivedAt,controlOnly,reportedQuoteAt});
+            if(next){
+              tx.setTelemetry(key,epoch,next);
+              if(next.nativeBasket===snapshot){
+                const alert=nativePositionAlert(previous?.nativeBasket,snapshot,{license:key,account:grant.account});
+                if(alert)tx.enqueueNativeAlert(alert);
+                chat.push({key,snapshot,epoch});
+              }
+            }
+            if(signalAlert)tx.enqueueNativeAlert(signalAlert);
+          }else if(contact&&epoch===contact.epoch&&String(lic.account||'').trim()===contact.account&&licenseStatusFor(lic)==='ACTIVE'){
+            const telemetry=tx.getTelemetry(key,epoch)||{};
+            if(receivedAt>(telemetry.lastNativeContact??0)){
+              tx.setTelemetry(key,epoch,{...telemetry,lastNativeContact:receivedAt,
+                lastSeen:new Date(receivedAt).toISOString(),lastAccount:contact.account});
+            }
+          }
+          tx.setDiagnostic(key,diagnostic);
+        }
+      });
+      nativeObservations.splice(0,batch.length);
+      for(const {key,snapshot,epoch} of chat)nativeBackground.observe(key,snapshot,epoch);
+      nativeBackground.start();
+    }catch{
+      scheduleNativeFlush(250);
+      return;
+    }
+    if(nativeObservations.length)scheduleNativeFlush();
+  },delay);
+  nativeObservationTimer.unref();
+}
+const diagnosticLog=new Map();
+function queueNativeDiagnostic(entry){
+  if(entry.record.reason!=='AUTHORIZATION_SUCCESS'){
+    const license=entry.key?diagnosticIdentity(entry.key):null;
+    const group=entry.record.reason+'|'+license;
+    const now=Date.now();
+    if(!diagnosticLog.has(group)||now-diagnosticLog.get(group)>60_000){
+      diagnosticLog.set(group,now);
+      if(diagnosticLog.size>512)diagnosticLog.delete(diagnosticLog.keys().next().value);
+      console.warn(JSON.stringify({type:'APEX_NATIVE_AUTHORIZATION',license,...entry.record}));
+    }
+  }
+  if(!entry.key)return;
+  if(nativeObservations.length>=4096){
+    nativeObservations.shift();
+    if(!diagnosticLog.has('OBSERVATION_QUEUE_FULL')){
+      console.warn('APEX_NATIVE_OBSERVATION_QUEUE_FULL');
+      diagnosticLog.set('OBSERVATION_QUEUE_FULL',Date.now());
+    }
+  }
+  nativeObservations.push(entry);
+  scheduleNativeFlush();
+}
+function nativeRequestBody(req,timeoutMs){
+  return new Promise((resolve,reject)=>{
+    let bytes=0;
+    const chunks=[];
+    const timer=setTimeout(()=>fail('REQUEST_TIMEOUT',408),timeoutMs);
+    const cleanup=()=>{
+      clearTimeout(timer);
+      req.off('data',data);req.off('end',end);req.off('error',error);req.off('aborted',error);
+    };
+    const fail=(reason,status)=>{
+      cleanup();
+      reject(Object.assign(new Error(reason),{httpStatus:status}));
+      req.resume();
+    };
+    const error=()=>fail('INVALID_BASKET_STATUS',400);
+    const data=chunk=>{
+      bytes+=chunk.length;
+      if(bytes>2_000_000)return fail('INVALID_BASKET_STATUS',413);
+      chunks.push(chunk);
+    };
+    const end=()=>{
+      cleanup();
+      try{resolve(bytes?JSON.parse(Buffer.concat(chunks).toString('utf8')):{});}
+      catch{reject(Object.assign(new Error('INVALID_BASKET_STATUS'),{httpStatus:400}));}
+    };
+    req.on('data',data);req.once('end',end);req.once('error',error);req.once('aborted',error);
+  });
+}
+function nativeAuthorization(key,account,previous=null){
+  const readState=(tx,claim=false)=>{
+    const current=previous?currentEa(tx,previous):checkEa(tx,key,account,{claim});
+    if(!current.ok)return current;
+    const {lic}=current;
+    let saved;
+    try{saved=storedConfig(tx,key,lic);}
+    catch(error){
+      if(error.message==='CONFIGURATION_UNAVAILABLE'&&lic.account)
+        error.contact={epoch:current.epoch,account};
+      throw error;
+    }
+    const armed=Object.hasOwn(saved??{},'armed')?validateField('armed',saved.armed).value===true:initialConfig.armed===true;
+    return {...current,armed,revision:Number(lic.commandRevision||0),
+      strategy:nativeStrategy(lic.nativeStrategy),stopLoss:nativeStopLoss(lic.nativeStopLoss)};
+  };
+  const state=licenseStore.read(readState);
+  if(previous||!state.ok||String(state.lic.account||'').trim())return state;
+  return licenseStore.write(tx=>readState(tx,true));
+}
+async function handleNativeOutlook(req,res,controlOnly){
+  const started=performance.now();
+  const receivedAt=Date.now();
+  let key='',account='';
+  const send=(status,text,reason,extra={})=>{
+    if(res.destroyed||res.writableEnded)return;
+    const record={reason,at:new Date().toISOString(),status,latencyMs:Math.round((performance.now()-started)*100)/100,
+      account:diagnosticAccount(account)};
+    if(reason)res.once('finish',()=>setImmediate(()=>queueNativeDiagnostic({key,record,receivedAt,controlOnly,...extra})));
+    if(controlOnly)res.setHeader('X-Apex-Control','1');
+    if(status===408)res.setHeader('Connection','close');
+    res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});
+    res.end(text);
+  };
+  if(!APEX4_NATIVE_PREVIEW)return send(503,'NONE|CANDIDATE_DISABLED');
+  // Aggregate abuse control uses the actual peer to avoid trusting spoofable
+  // forwarded IPs on this route. A second quota is scoped to the license alone.
+  if(!throttle('native-peer',req.socket.remoteAddress||'unknown',12_000)){
+    req.resume();
+    return send(429,'NONE|RATE_LIMITED','RATE_LIMITED');
+  }
+  let b;
+  try{b=await nativeRequestBody(req,NATIVE_REQUEST_BUDGET_MS-180);}
+  catch(error){return send(error.httpStatus||400,'NONE|'+error.message,error.message);}
+  key=typeof b?.license==='string'&&b.license.length<=160?normalizeLicense(b.license):'';
+  account=String(b?.account||'').trim().slice(0,64);
+  if(!NATIVE_ACCOUNT_MODES.includes(b?.environment))
+    return send(403,'NONE|UNSUPPORTED_ACCOUNT_MODE','UNSUPPORTED_ACCOUNT_MODE');
+  const compatible=NATIVE_STRATEGIES.includes(b.strategy);
+  const snapshot=compatible?nativeBasketStatus(b,receivedAt,false):null;
+  if(compatible&&!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS','INVALID_BASKET_STATUS');
+  try{
+    // Legacy terminals that cannot acknowledge strategy selection remain disarmed.
+    let state=compatible?nativeAuthorization(key,account):validateEa(key,account,{claim:false});
+    if(!state.ok)return send(403,'NONE|NOT_BOUND',state.status);
+    if(!throttle('native-license',key,180))
+      return send(429,'NONE|RATE_LIMITED','RATE_LIMITED');
+    if(!compatible)return send(200,'NONE|NOT_ARMED');
+    let result=null;
+    const hasOutlook=mode=>mode==='BOTH'||mode==='OUTLOOK';
+    if(!controlOnly&&state.armed&&hasOutlook(state.strategy)){
+      const remaining=Math.floor(NATIVE_REQUEST_BUDGET_MS-175-(performance.now()-started));
+      result=bridgeConfigured()&&remaining>0
+        ?await publicOutlook({signal:AbortSignal.timeout(Math.min(400,remaining))})
+        :{status:bridgeConfigured()?'CANONICAL_OUTLOOK_UNAVAILABLE':'BRIDGE_NOT_CONFIGURED',signal:null};
+      // A pause, reset or revocation may have committed during the shared fetch.
+      state=nativeAuthorization(key,account,state);
+      if(!state.ok)return send(403,'NONE|NOT_BOUND',state.status);
+      res.setHeader('X-Apex-Outlook-Status',result.status);
+    }
+    if(performance.now()-started>=NATIVE_REQUEST_BUDGET_MS)
+      return send(503,'NONE|STORAGE_UNAVAILABLE','STORAGE_UNAVAILABLE');
+    const now=Date.now();
+    const signal=state.armed&&hasOutlook(state.strategy)?result?.signal:null;
+    const plan=canonicalStrongBasket(signal,PUBLIC_OUTLOOK_HOURS,now);
+    const text=nativeStrategyWire({armed:state.armed,strategy:state.strategy,plan,signal,now,
+      stopLoss:snapshot.stopLossControl?state.stopLoss:undefined});
+    const signalAlert=text.startsWith('NATIVE|')?nativeSignalAlert(signal,{license:key,account}):null;
+    snapshot.armed=state.armed;
+    const grant={epoch:state.epoch,account,revision:state.revision,armed:state.armed};
+    const reportedQuoteAt=Number.isSafeInteger(b.quote?.atMs)&&b.quote.atMs>0&&b.quote.atMs<=receivedAt+2000
+      ?b.quote.atMs:null;
+    return send(200,text,'AUTHORIZATION_SUCCESS',{grant,snapshot,signalAlert,reportedQuoteAt});
+  }catch(error){
+    const reason=error?.message==='CONFIGURATION_UNAVAILABLE'?'CONFIGURATION_UNAVAILABLE':'STORAGE_UNAVAILABLE';
+    return send(503,'NONE|'+reason,reason,{contact:error?.contact});
+  }
+}
+
 //======================= HTTP ========================================
 const server=http.createServer(async(req,res)=>{
   try{
@@ -1363,70 +1702,12 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style'});
+        dashboardRevision:'v4-execution-health',link:'command-center-style'});
 
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
     // Pullbacks remain local; no independent Outlook regrading.
-    if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-outlook'){
-      const controlOnly=u.searchParams.get('control')==='1';
-      const send=(status,txt)=>{
-        if(controlOnly)res.setHeader('X-Apex-Control','1');
-        res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});
-        res.end(txt);
-      };
-      if(!APEX4_NATIVE_PREVIEW)return send(503,'NONE|CANDIDATE_DISABLED');
-      const b=await body(req,2e6);
-      if(!NATIVE_ACCOUNT_MODES.includes(b?.environment))return send(403,'NONE|UNSUPPORTED_ACCOUNT_MODE');
-      // Older terminals cannot acknowledge strategy switching. Their existing
-      // positions remain managed locally, and the server does not authorize new entries.
-      if(!NATIVE_STRATEGIES.includes(b.strategy))return send(200,'NONE|NOT_ARMED');
-      const snapshot=nativeBasketStatus(b,Date.now(),false);
-      if(!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS');
-      const v=await validateEa(b.license,b.account,{claim:true});
-      if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
-      if(!throttle('apex4-native-'+(controlOnly?'control:':'outlook:')+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      let strategy,positionAlert,stopLoss;
-      const valid=await withLock('lic:'+v.key,async()=>{
-        const all=await readLicenses(),current=all[v.key];
-        if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return false;
-        const cfg=await getLicenseConfig(v.key);
-        strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
-        stopLoss=snapshot.stopLossControl?nativeStopLoss(current.nativeStopLoss):undefined;
-        const prev=current.nativeBasket;
-        positionAlert=nativePositionAlert(prev,snapshot,{license:v.key,account:String(b.account)});
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly'].some(k=>prev[k]!==snapshot[k])){
-          current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
-          current.lastAccount=String(b.account);await writeLicenses(all);
-        }
-        return true;
-      });
-      if(!valid)return send(403,'NONE|NOT_BOUND');
-      if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
-      // Chat reads this sanitized terminal observation even when Outlook is off.
-      const chatObservation=apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
-      if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy,stopLoss}));
-      await chatObservation;
-      if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy,stopLoss}));
-      if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
-      try{
-        const hours=PUBLIC_OUTLOOK_HOURS;
-        const result=bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null};
-        const now=Date.now();
-        res.setHeader('X-Apex-Outlook-Status',result.status);
-        const signal=result.signal;
-        const plan=canonicalStrongBasket(signal,hours,now);
-        if(plan){
-          // Durable per-license receipt, independent of broker fill and trading response.
-          const alert=nativeSignalAlert(signal,{license:v.key,account:String(b.account)});
-          if(alert)recordNativeSignalAlert(v.key,alert).catch(e=>console.error('APEX_OUTLOOK_ALERT_FAILED',String(e?.message||e)));
-        }
-        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now,stopLoss}));
-      }catch{
-        // Pullback recognition remains independent of the Outlook source.
-        res.setHeader('X-Apex-Outlook-Status','CANONICAL_OUTLOOK_UNAVAILABLE');
-        return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
-      }
-    }
+    if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-outlook')
+      return await handleNativeOutlook(req,res,u.searchParams.get('control')==='1');
 
     // Apex v4 candidate is a separate, provider-free backend mode. The stable
     // deployment stays unchanged unless the staging operator enables it.
@@ -1508,7 +1789,7 @@ const server=http.createServer(async(req,res)=>{
         console.warn(`APEX_HEARTBEAT_DENIED ip=${ip} license=${maskLicense(b.license)} status=${v.status}`);
         return json(res,403,{ok:false,licenseStatus:v.status,armed:false,reason:v.status});
       }
-      const lic=await stampHeartbeat(v,b),cfg=await getLicenseConfig(v.key);
+      const {lic,config:cfg}=stampHeartbeat(v,b);
       return json(res,200,configEnvelope(cfg,{commandRevision:Number(lic.commandRevision||0)}));
     }
 
@@ -1516,13 +1797,18 @@ const server=http.createServer(async(req,res)=>{
       const b=await body(req),v=await validateEa(b.license??b.license_key,b.account??b.account_number);
       if(!v.ok)return json(res,403,{ok:false,error:v.status});
       const rev=Number(b.revision||0);
-      await withLock('lic:'+v.key,async()=>{
-        const licenses=await readLicenses(),lic=licenses[v.key];
-        if(lic&&rev>=Number(lic.lastAckRevision||0)){
-          lic.lastAckRevision=rev;lic.lastAckStatus=String(b.status||'ACK');lic.lastAckAt=new Date().toISOString();
-          lic.appliedRevision=Number(b.appliedRevision||rev);
-          if(b.configHash)lic.appliedConfigHash=String(b.configHash).slice(0,64);
-          licenses[v.key]=lic;await writeLicenses(licenses);
+      licenseStore.write(tx=>{
+        const lic=requireCurrentEa(tx,v);
+        const telemetry=tx.getTelemetry(v.key,v.epoch)||{};
+        if(Number.isSafeInteger(rev)&&rev>=Number(telemetry.lastAckRevision||0)){
+          telemetry.lastAckRevision=rev;telemetry.lastAckStatus=String(b.status||'ACK').slice(0,64);
+          telemetry.lastAckAt=new Date().toISOString();
+          const applied=Number(b.appliedRevision??rev);
+          if(Number.isSafeInteger(applied)&&applied>=Number(telemetry.appliedRevision||0)&&applied<=Number(lic.commandRevision||0)){
+            telemetry.appliedRevision=applied;
+            if(b.configHash)telemetry.appliedConfigHash=String(b.configHash).slice(0,64);
+          }
+          tx.setTelemetry(v.key,v.epoch,telemetry);
         }
       });
       await appendEvent({type:'COMMAND_ACK',license:v.key,account:String(b.account||''),revision:rev,
@@ -1534,7 +1820,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&u.pathname==='/api/apex/event'){
       const b=await body(req),v=await validateEa(b.license??b.license_key,b.account??b.account_number);
       if(!v.ok)return json(res,403,{ok:false,error:v.status});
-      await stampHeartbeat(v,b);
+      stampHeartbeat(v,b);
       const row=await appendEvent({...b,license:v.key});
       return json(res,200,{ok:true,eventId:row.eventId});
     }
@@ -1546,7 +1832,7 @@ const server=http.createServer(async(req,res)=>{
       const account=String(u.searchParams.get('account')||'');
       const v=await validateEa(license,account);
       if(!v.ok)return json(res,403,{ok:false,licenseStatus:v.status,armed:false,reason:v.status});
-      const lic=await stampHeartbeat(v,{account}),cfg=await getLicenseConfig(v.key);
+      const {lic,config:cfg}=stampHeartbeat(v,{account});
       return json(res,200,configEnvelope(cfg,{commandRevision:Number(lic.commandRevision||0),
         extra:{learning:learningShape(await allEvents()),legacyRoute:true}}));
     }
@@ -1555,16 +1841,16 @@ const server=http.createServer(async(req,res)=>{
       const license=normalizeLicense(req.headers['x-apex-license']||b.license||'');
       const v=await validateEa(license,b.account);
       if(!v.ok)return json(res,403,{ok:false,error:v.status});
-      await stampHeartbeat(v,b);const row=await appendEvent({...b,license:v.key});
+      stampHeartbeat(v,b);const row=await appendEvent({...b,license:v.key});
       return json(res,200,{ok:true,eventId:row.eventId});
     }
 
     // --- website auth ---
     if(req.method==='POST'&&u.pathname==='/api/auth/login'){
       if(!throttle('login',ip,20))return json(res,429,{error:'too_many_attempts'});
-      const b=await body(req),key=normalizeLicense(b.license);let licenses=await readLicenses();
-      if(key&&!licenses[key]&&bridgeConfigured()){await recoverLicensesFromBridge().catch(()=>null);licenses=await readLicenses();}
-      const st=licenseStatusFor(licenses[key]);
+      const b=await body(req),key=normalizeLicense(b.license);let lic=licenseStore.getLicense(key);
+      if(key&&!lic&&bridgeConfigured()&&!licenseStore.isDeleted(key)){await recoverLicensesFromBridge().catch(()=>null);lic=licenseStore.getLicense(key);}
+      const st=licenseStatusFor(lic);
       if(st!=='ACTIVE')return json(res,401,{error:'LICENSE_NOT_ACTIVE',reason:st});
       setSession(res,makeSession(key));return json(res,200,{ok:true});
     }
@@ -1574,8 +1860,7 @@ const server=http.createServer(async(req,res)=>{
       if(!s)return json(res,401,{error:'no_session'});
       // The license itself IS the login identity. Keep the session across code deploys,
       // but revoke it immediately if that license is actually disabled/expired/deleted.
-      const licenses=await readLicenses();
-      const status=licenseStatusFor(licenses[s.lic]);
+      const status=licenseStatusFor(licenseStore.getLicense(s.lic));
       if(status!=='ACTIVE'){
         clearSession(res);
         return json(res,401,{error:'license_not_active',reason:status});
@@ -1599,10 +1884,14 @@ const server=http.createServer(async(req,res)=>{
       if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
       const b=await body(req,8192);
       if(!NATIVE_STRATEGIES.includes(b.strategy))return json(res,400,{error:'invalid_strategy'});
-      const saved=await withLock('lic:'+session.lic,async()=>{
-        const all=await readLicenses(),lic=all[session.lic];
+      const saved=licenseStore.write(tx=>{
+        const lic=tx.getLicense(session.lic);
         if(licenseStatusFor(lic)!=='ACTIVE')return false;
-        lic.nativeStrategy=b.strategy;await writeLicenses(all);return true;
+        if(lic.nativeStrategy!==b.strategy){
+          lic.nativeStrategy=b.strategy;
+          commitLicenseCommand(tx,session.lic,lic,configFrom(tx,session.lic,lic));
+        }
+        return true;
       });
       return saved?json(res,200,{ok:true,strategy:b.strategy}):json(res,403,{error:'license_not_active'});
     }
@@ -1613,24 +1902,26 @@ const server=http.createServer(async(req,res)=>{
       if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
       const b=await body(req,8192);
       if(!NATIVE_STOP_LOSSES.includes(b.stopLoss))return json(res,400,{error:'invalid_stop_loss'});
-      const saved=await withLock('lic:'+session.lic,async()=>{
-        const all=await readLicenses(),lic=all[session.lic];
+      const saved=licenseStore.write(tx=>{
+        const lic=tx.getLicense(session.lic);
         if(licenseStatusFor(lic)!=='ACTIVE')return false;
-        lic.nativeStopLoss=b.stopLoss;await writeLicenses(all);return true;
+        if(lic.nativeStopLoss!==b.stopLoss){
+          lic.nativeStopLoss=b.stopLoss;
+          commitLicenseCommand(tx,session.lic,lic,configFrom(tx,session.lic,lic));
+        }
+        return true;
       });
       return saved?json(res,200,{ok:true,stopLoss:b.stopLoss}):json(res,403,{error:'license_not_active'});
     }
     if(req.method==='POST'&&u.pathname==='/api/session/config'){
       const s=verifySession(cookies(req).apex_session);if(!s)return json(res,401,{error:'no_session'});
-      const licenses=await readLicenses();
-      const st=licenseStatusFor(licenses[s.lic]);
+      const st=licenseStatusFor(licenseStore.getLicense(s.lic));
       if(st!=='ACTIVE')return json(res,403,{error:'license_not_active',reason:st});
       const b=await body(req);
       const {expectedRevision,...patch}=b||{};
       const saved=await saveLicenseConfig(s.lic,patch,{bumpRevision:true,
         expectedRevision:expectedRevision===undefined?null:Number(expectedRevision)});
-      const licensesAfter=await readLicenses();
-      const applied=Number(licensesAfter[s.lic]?.appliedRevision||0);
+      const applied=licenseStore.read(tx=>Number(tx.getTelemetry(s.lic,bindingEpoch(tx.getLicense(s.lic)))?.appliedRevision||0));
       const delivery=saved.delivery||classifyConfigDelivery(null,bridgeConfigured());
       let ackStatus='EA_NOT_ACKNOWLEDGED';
       if(delivery.status==='BRIDGE_DELIVERED' && applied===saved.revision) ackStatus='EA_APPLIED';
@@ -1811,53 +2102,66 @@ const server=http.createServer(async(req,res)=>{
         if(!throttle('admin',ip,30))return json(res,429,{error:'too_many_attempts'});
         return json(res,401,{error:'unauthorized'});
       }
-      const ls=await readLicenses();
-      return json(res,200,{licenses:Object.entries(ls).map(([key,v])=>({key,...v,status:licenseStatusFor(v)}))});
+      const licenses=licenseStore.read(tx=>Object.entries(tx.allLicenses()).map(([key,lic])=>({
+        key,...withCurrentTelemetry(lic,tx.getTelemetry(key,bindingEpoch(lic))),
+        status:licenseStatusFor(lic),executionHealth:adminExecutionHealth(tx,key,lic)
+      })));
+      return json(res,200,{licenses});
     }
     if(req.method==='POST'&&u.pathname==='/api/admin/licenses'){
       if(!adminOk(req)){
         if(!throttle('admin',ip,30))return json(res,429,{error:'too_many_attempts'});
         return json(res,401,{error:'unauthorized'});
       }
-      const b=await body(req),key=normalizeLicense(b.key)||genLicense();
-      const result=await withLock('lic:'+key,async()=>{
-        const ls=await readLicenses(),old=ls[key]||{},now=new Date().toISOString();
-        // APEX-AUDIT-022: an admin edit must not silently break an existing atomic
-        // first-claim. Clearing the account is an explicit reset, not an accident.
-        const clearing=b.account!==undefined&&!String(b.account||'');
+      const b=await body(req);
+      let key=normalizeLicense(b.key);
+      if(b.expiresAt&&!Number.isFinite(Date.parse(b.expiresAt)))return json(res,400,{error:'invalid_expiration'});
+      licenseStore.write(tx=>{
+        if(!key){
+          do{key=genLicense();}while(tx.getLicense(key)||tx.isDeleted(key));
+        }else if(tx.isDeleted(key)){
+          throw Object.assign(new Error('license_deleted'),{httpStatus:409});
+        }
+        const old=tx.getLicense(key),now=new Date().toISOString();
         const next={...old,
-          status:['ACTIVE','DISABLED'].includes(b.status)?b.status:(old.status||'ACTIVE'),
-          account:b.account!==undefined?String(b.account||''):(old.account||''),
-          customer:b.customer!==undefined?String(b.customer||''):(old.customer||''),
-          // APEX-AUDIT-023: this is the COMMERCIAL tier. The EXECUTION profile lives in
-          // the per-license config and is written below so the two cannot disagree.
-          licenseTier:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old.licenseTier||old.accountProfile||'NORMAL'),
-          accountProfile:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old.accountProfile||'NORMAL'),
-          expiresAt:b.expiresAt!==undefined?(b.expiresAt||null):(old.expiresAt||null),
-          commandRevision:Number(old.commandRevision||0),createdAt:old.createdAt||now,updatedAt:now};
-        if(clearing)next.activatedAt=null;
-        ls[key]=next;
-        await writeLicenses(ls);
-        return {next,clearing};
+          status:['ACTIVE','DISABLED'].includes(b.status)?b.status:(old?.status||'ACTIVE'),
+          account:old?.account||'',
+          customer:b.customer!==undefined?String(b.customer||''):(old?.customer||''),
+          licenseTier:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old?.licenseTier||old?.accountProfile||'NORMAL'),
+          accountProfile:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old?.accountProfile||'NORMAL'),
+          expiresAt:b.expiresAt!==undefined?(b.expiresAt||null):(old?.expiresAt||null),
+          commandRevision:Number(old?.commandRevision||0),createdAt:old?.createdAt||now,updatedAt:now};
+        const account=b.account!==undefined?String(b.account||'').trim():next.account;
+        if((b.account!==undefined&&!account)||account!==next.account){
+          setAccountBinding(next,account,now);
+          next.bridgeAccountReset=!account;
+        }else if(old&&old.status!==next.status){
+          next.bindingEpoch=bindingEpoch(old)+1;
+        }
+        const explicitProfile=['NORMAL','UNLIMITED'].includes(b.accountProfile);
+        enqueueBridge(tx,key,BRIDGE_LICENSE_ROUTE);
+        if(explicitProfile&&configFrom(tx,key,next).accountProfile!==b.accountProfile)
+          persistLicenseConfig(tx,key,next,{accountProfile:b.accountProfile},{allowInactive:true});
+        else{
+          if(!old)tx.setConfig(key,configFrom(tx,key,next));
+          tx.setLicense(key,next);
+          enqueueBridge(tx,key,BRIDGE_CONFIG_ROUTE);
+        }
       });
-      // Align the execution profile with the licence tier, transactionally and with a
-      // revision bump, so the EA actually receives it (APEX-AUDIT-023).
-      let cfgResult=null;
-      if(b.accountProfile&&['NORMAL','UNLIMITED'].includes(b.accountProfile)){
-        const cur=await getLicenseConfig(key);
-        if(cur.accountProfile!==b.accountProfile)
-          cfgResult=await saveLicenseConfig(key,{accountProfile:b.accountProfile},{bumpRevision:true});
-      }
-      await syncBridgeLicense(key,result.next,{resetAccount:result.clearing,queueOnFailure:true});
-      if(!cfgResult)await syncBridgeConfig(key,await getLicenseConfig(key),Number(result.next.commandRevision||0),{queueOnFailure:true});
-      const ls=await readLicenses();
-      const executionConfig=await getLicenseConfig(key);
+      if(!APEX4_NATIVE_PREVIEW)await flushBridgeUpdate();
+      const current=licenseStore.read(tx=>{
+        const lic=tx.getLicense(key);
+        let executionProfile=null;
+        try{executionProfile=configFrom(tx,key,lic).accountProfile;}
+        catch(error){if(error.message!=='CONFIGURATION_UNAVAILABLE')throw error;}
+        return {lic,executionProfile};
+      });
       return json(res,200,{ok:true,
-        license:{key,...ls[key],status:licenseStatusFor(ls[key])},
-        licenseTier:ls[key].licenseTier,
-        executionProfile:executionConfig.accountProfile,
-        profileAligned:ls[key].licenseTier===executionConfig.accountProfile,
-        commandRevision:Number(ls[key].commandRevision||0)});
+        license:{key,...current.lic,status:licenseStatusFor(current.lic)},
+        licenseTier:current.lic.licenseTier,
+        executionProfile:current.executionProfile,
+        profileAligned:current.executionProfile===null?null:current.lic.licenseTier===current.executionProfile,
+        commandRevision:Number(current.lic.commandRevision||0)});
     }
     if(req.method==='GET'&&u.pathname==='/api/admin/bridge/status'){
       if(!adminOk(req)){
@@ -1874,7 +2178,7 @@ const server=http.createServer(async(req,res)=>{
         licenseTier:lic.licenseTier||lic.accountProfile||'NORMAL',
         executionProfile:executionConfig.accountProfile,
         profileAligned:(lic.licenseTier||lic.accountProfile||'NORMAL')===executionConfig.accountProfile,
-        outboxPending:(await outboxRead()).length,sync:bridgeSyncState});
+        outboxPending:licenseStore.pendingBridge(),sync:bridgeSyncState});
     }
     if(req.method==='POST'&&u.pathname==='/api/admin/bridge/drain'){
       if(!adminOk(req)){
@@ -1889,7 +2193,7 @@ const server=http.createServer(async(req,res)=>{
         return json(res,401,{error:'unauthorized'});
       }
       return json(res,200,{ok:true,manifest:MANIFEST,sync:bridgeSyncState,
-        outboxPending:(await outboxRead()).length,
+        outboxPending:licenseStore.pendingBridge(),
         secretProblems:secretProblems(),
         licenses:(await readLicenses()),configs:(await readLicenseConfigs())});
     }
@@ -1934,6 +2238,7 @@ if(process.env.NODE_ENV!=='test'){
   server.listen(PORT,'0.0.0.0',()=>console.log(`XauCloud Apex v${MANIFEST.version} listening on ${PORT}`));
   syncAllLicensesAtStartup().catch(e=>console.error('APEX_BRIDGE_STARTUP_DEFERRED',String(e?.message||e)));
   NOTIFICATIONS.start({intervalMs:5000});
+  if(APEX4_NATIVE_PREVIEW)nativeBackground.start();
   if(APEX4_PREVIEW){
     void runApex4Learning();
     setInterval(runApex4Learning,60*60_000).unref?.();
@@ -1941,6 +2246,9 @@ if(process.env.NODE_ENV!=='test'){
   setTimeout(()=>{reconcileNotificationBridgeEvents().catch(e=>console.error('APEX_PUSH_BRIDGE_RECONCILE_FAILED',String(e?.message||e)))},1500).unref?.();
   setInterval(()=>{reconcileNotificationBridgeEvents().catch(e=>console.error('APEX_PUSH_BRIDGE_RECONCILE_FAILED',String(e?.message||e)))},8000).unref?.();
   setInterval(()=>{drainOutbox().catch(e=>console.error('APEX_OUTBOX_DRAIN_FAILED',String(e?.message||e)))},15_000).unref?.();
+  if(bridgeConfigured())setInterval(()=>{
+    recoverLicensesFromBridge().catch(()=>console.warn('APEX_LICENSE_RECOVERY_DEFERRED'));
+  },5*60_000).unref?.();
   setInterval(()=>{reconcileManagerLeases().catch(e=>console.error('APEX_MANAGER_LEASE_FAILED',String(e?.message||e)))},8000).unref?.();
 }
 export {server};

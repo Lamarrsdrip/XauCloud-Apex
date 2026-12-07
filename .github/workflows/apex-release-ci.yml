@@ -6,6 +6,11 @@ on:
   pull_request:
     paths:
       - 'server.mjs'
+      - 'apex-telemetry.mjs'
+      - 'license-store.mjs'
+      - 'runtime-backup.mjs'
+      - 'scripts/backup-apex-runtime.mjs'
+      - 'scripts/migrate-license-store.mjs'
       - 'astra/**'
       - 'data/astra/**'
       - 'data/brain/**'
@@ -15,6 +20,7 @@ on:
       - 'tests/apex_brain.test.mjs'
       - 'tests/apex_archive.test.mjs'
       - 'tests/browser-apex-ui.mjs'
+      - 'tests/browser-admin-execution.mjs'
       - 'tests/astra*.test.mjs'
       - 'ea/**'
       - 'scripts/build-apex-v4-production.mjs'
@@ -49,6 +55,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-apex-ui.mjs
+      - run: node tests/browser-admin-execution.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: apex-browser-screenshots

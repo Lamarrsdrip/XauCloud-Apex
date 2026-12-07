@@ -146,13 +146,13 @@ test('SITE-001+SITE-009 HTTP: arm without bridge is not DELIVERED; NORMAL cannot
   process.env.SESSION_SECRET='test-session-secret-at-least-32-chars!!';
   delete process.env.APEX_BRIDGE_SECRET;
   delete process.env.XAUCLOUD_BASE_URL;
-  const httpMod=await import('../server.mjs?lp-http='+Date.now());
   await fs.writeFile(path.join(dir,'licenses.json'),JSON.stringify({
     'APEX-ABCDEF-123456-789ABC':{status:'ACTIVE',account:'',customer:'tester',licenseTier:'NORMAL',accountProfile:'NORMAL',
       createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}
   },null,2));
   await fs.writeFile(path.join(dir,'license-configs.json'),'{}');
   await fs.writeFile(path.join(dir,'config.json'),JSON.stringify({armed:false},null,2));
+  const httpMod=await import('../server.mjs?lp-http='+Date.now());
   await new Promise(ok=>httpMod.server.listen(0,'127.0.0.1',ok));
   const addr=httpMod.server.address(),base=`http://127.0.0.1:${addr.port}`;
   try{

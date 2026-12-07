@@ -247,15 +247,19 @@ export async function nativeOutlookKnowledgeStatus(){
 }
 
 const nativeChatObservations=new Map();
-export function observeNativeChat(key,snapshot,now=Date.now()){
+export function observeNativeChat(key,snapshot,now=Date.now(),bindingEpoch=undefined){
  if(!snapshot||!Number.isFinite(snapshot.observedAt)||snapshot.observedAt>now)return;
+ const previous=nativeChatObservations.get(key);
+ if(previous?.bindingEpoch===bindingEpoch&&previous?.snapshot.observedAt>snapshot.observedAt)return;
  nativeChatObservations.delete(key);
- nativeChatObservations.set(key,snapshot);
+ nativeChatObservations.set(key,{snapshot,bindingEpoch});
  while(nativeChatObservations.size>256)nativeChatObservations.delete(nativeChatObservations.keys().next().value);
 }
-export async function nativeChatContext(key,now=Date.now(),publicOutlook=null){
- const s=nativeChatObservations.get(key);
+export async function nativeChatContext(key,now=Date.now(),publicOutlook=null,bindingEpoch=undefined){
  const context=await chatContext(key,now);
+ const currentEpoch=typeof bindingEpoch==='function'?bindingEpoch():bindingEpoch;
+ const observation=nativeChatObservations.get(key);
+ const s=observation&&currentEpoch!==null&&observation.bindingEpoch===currentEpoch?observation.snapshot:null;
  // Native public mode must not present stale independent Outlook research as authority.
  if(publicOutlook){context.localOutlook=null;context.lastDecision=null;if(context.historical){delete context.historical.outlookQuality;delete context.historical.hoursWAT;}}
  const native=!!s&&now-s.observedAt<=10000?s:null;

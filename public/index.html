@@ -209,6 +209,16 @@ button{cursor:pointer}
 .release-actions .btn{width:auto;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .release-meta{font-size:11px;color:var(--text-faint);overflow-wrap:anywhere}
 .admin-release-note{font-size:12px;color:var(--text-dim);line-height:1.65}
+.admin-license-row{padding:12px 0;border-top:1px solid var(--border-soft)}
+.admin-license-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.admin-license-id{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+.admin-license-id code,.admin-license-id small{font-size:12px;color:var(--text-dim)}
+.admin-license-header .btn{width:auto;min-height:36px;padding:6px 12px}
+.admin-health-summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--gold-text);padding:9px 0}
+.admin-health-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;background:var(--bg-elev-2);border:1px solid var(--border);border-radius:10px;margin:0;padding:14px}
+.admin-health-grid dt{color:var(--text-dim);font-size:11.5px}
+.admin-health-grid dd{margin:3px 0 0;font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:380px){.admin-health-grid{grid-template-columns:1fr}}
 .container{max-width:640px}
 .center-note{text-align:center;color:var(--text-faint);font-size:12.5px;margin-top:18px}
 </style>
@@ -547,29 +557,50 @@ function nativeMoney(x,currency){return fmtMoney(x,currency||'USD');}
 function nativePrice(x){return Number.isFinite(x)?x.toFixed(2):'—';}
 function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div></header>';}
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
+var NATIVE_STRATEGY_NAMES={OUTLOOK:'Hourly Outlook',BOTH:'Outlook and Pullbacks',PULLBACK:'Pullbacks',OFF:'Off'};
+var NATIVE_AVAILABILITY_LABELS={
+ DASHBOARD_STRATEGY_DISABLED:'Off in dashboard',TERMINAL_UNAVAILABLE:'Awaiting a current MT5 report',DASHBOARD_PAUSED:'Dashboard paused',
+ MT5_EXECUTION_DISABLED:'MT5 permission denied',MT5_STRATEGY_DISABLED:'Off in MT5',AUTHORIZATION_STALE:'Authorization is stale',
+ AUTHORIZATION_UNREPORTED:'Authorization unreported',REMOTE_PAUSE_ACKNOWLEDGED:'MT5 still acknowledges a pause',
+ STRATEGY_NOT_APPLIED:'Waiting for MT5 to apply strategy',STOP_LOSS_NOT_APPLIED:'Waiting for MT5 to apply stop loss',
+ MT5_PERMISSION_UNREPORTED:'MT5 execution permission unreported',MT5_STRATEGY_UNREPORTED:'Local strategy setting unreported',
+ MT5_EXECUTION_UNCONFIRMED:'MT5 readiness unconfirmed',BASKET_ACTIVE:'Basket already active'
+};
+function nativeAvailabilityLabel(availability){
+ return availability?.available?'Available for new entries':NATIVE_AVAILABILITY_LABELS[availability?.reason]||'Availability unreported';
+}
+function nativeConnectionLabel(me){
+ return me.mt5?.status==='CONNECTED'?'MT5 connected':me.mt5?.status==='STALE'?'MT5 contact is stale':'MT5 offline';
+}
 function nativeStrategyControls(me){
  var c=me.candidate||{},mode=c.strategy||'BOTH',armed=me.control?.desired?.armed===true;
- var synced=c.fresh&&c.appliedStrategy===mode&&me.control?.applied?.inSync===true;
- var blocked=c.fresh?me.control?.applied?.blockedReason:null;
- var controlNote=blocked==='MT5_EXECUTION_DISABLED'?'Enable Algo Trading and Apex execution in MT5':blocked==='MT5_STRATEGY_DISABLED'?'Enable the selected strategy in MT5 Inputs':synced?'Settings applied':c.fresh?'Waiting for MT5 to apply settings':'Saved preferences · connect MT5 to apply';
+ var control=c.control||me.control?.applied||{},availability=control.strategies||{};
+ var permission=control.terminalPermission===true?'Permitted':control.terminalPermission===false?'Denied':'Unavailable';
+ var authorization=control.remoteArmed===true?'Armed':control.remoteArmed===false?'Paused':'Unavailable';
+ if(control.remoteArmed!=null&&control.authorizationFresh!==true)authorization+=' (last reported)';
+ var freshness=control.authorizationFresh===true?'Current':control.authorizationFresh===false?'Stale':'Unavailable';
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
- +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
- +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
- +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
+ +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new entries. MT5 manages existing baskets.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
+ +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>'+esc(nativeAvailabilityLabel(availability.outlook))+'</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
+ +'<div class="apx-line"><div><strong>Pullbacks</strong><p>'+esc(nativeAvailabilityLabel(availability.pullback))+'</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
  +nativeStopLossControl(c)
- +'<p class="apx-muted">'+esc(controlNote)+'</p></section>';
+ +'<details><summary>Execution status</summary>'
+ +[['License',me.license?.status||'Unavailable'],['Terminal contact',nativeConnectionLabel(me)],['MT5 execution permission',permission],['Remote authorization',authorization],['Authorization freshness',freshness],['Applied strategy',NATIVE_STRATEGY_NAMES[c.appliedStrategy]||'Unavailable']].map(function(row){
+   return '<div class="apx-line"><span>'+esc(row[0])+'</span><strong>'+esc(row[1])+'</strong></div>';
+ }).join('')+'</details>'
+ +(control.permissionMessage?'<p class="apx-muted">'+esc(control.permissionMessage)+'</p>':'')+'</section>';
 }
 var NATIVE_STOP_LOSS_NAMES={SL100:'100 pips',SL50:'50 pips',NONE:'No stop loss'};
 function nativeStopLossControl(c){
  var sl=c.stopLoss||'SL100';
- var note=!c.fresh?'Saved · applies when MT5 connects':c.stopLossControl!==true?'Update Apex to 4.116 to use this':c.appliedStopLoss===sl?'Applied by MT5 to new baskets':'Waiting for MT5 to apply';
+ var note=!c.fresh?'Saved · awaiting MT5 report':c.stopLossControl!==true?'Dashboard stop-loss control unavailable for this terminal':c.appliedStopLoss===sl?'Reported applied to new baskets':'Waiting for MT5 to apply';
  return '<div class="apx-line"><div><strong>Stop loss</strong><p>'+esc(note)+'</p></div><select id="apx-stop-loss" aria-label="Stop loss" style="width:auto;min-width:140px">'
   +Object.keys(NATIVE_STOP_LOSS_NAMES).map(function(k){return '<option value="'+k+'" '+(k===sl?'selected':'')+'>'+NATIVE_STOP_LOSS_NAMES[k]+(k==='SL100'?' (default)':'')+'</option>';}).join('')+'</select></div>';
 }
 function nativeBasketCard(c){
  var b=c.basket||{},active=c.fresh&&b.active;
  return '<section class="apx-panel apx-compact"><div class="apx-trade-title"><h2 style="margin:0">Active basket</h2><span class="apx-chip">'+esc(active?b.side:'XAUUSD')+'</span></div>'
- +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
+ +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Waiting for a current position report.')+'</p>')
  +'</section>';
 }
 function nativeAnalysisCard(c){
@@ -602,7 +633,7 @@ function nativeAnalysisCard(c){
  var weights=(a.weights||[]).map(function(w){return '<li>'+esc(w.label)+' · '+esc(w.points)+(w.observed?'':' · not observed in this packet')+'</li>';}).join('');
  return '<section class="apx-panel apx-analysis" aria-label="Market analysis"><div class="apx-trade-title"><h2>Market analysis</h2><span class="apx-chip '+tone+'">'+esc(label)+'</span></div>'
   +'<p class="apx-muted">'+esc(a.engine.text)+'</p>'
-  +'<p class="apx-muted">Telemetry '+esc(clock(a.engine.observedAt))+' · Quote '+esc(clock(a.engine.quoteAt))+(a.engine.eaVersion?' · EA '+esc(a.engine.eaVersion):'')+'</p>'
+  +'<p class="apx-muted">Market report '+esc(clock(a.engine.observedAt))+' · Quote '+esc(clock(a.engine.quoteAt))+(a.engine.eaVersion?' · EA '+esc(a.engine.eaVersion):'')+'</p>'
   +'<p class="apx-muted">'+esc(a.engine.analysisClock)+'</p>'
   +errors
   +'<div class="apx-grid">'+strat(a.outlook)+strat(a.pullback)+'</div>'
@@ -618,10 +649,10 @@ function nativePublicOutlookLabel(k){
  return labels[k?.status]||'Waiting for XauCloud';
 }
 function nativeHome(me){
- var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh;
- return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(live?'MT5 connected':'MT5 offline'))
- +(!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
- +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
+ var c=me.candidate,b=c.basket||{},connected=me.mt5?.status==='CONNECTED',licenseStatus=me.license?.status;
+ return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+nativeConnectionLabel(me))
+ +(licenseStatus&&licenseStatus!=='ACTIVE'?'<div class="apx-offline"><span>License '+esc(licenseStatus.toLowerCase())+'</span><a class="apx-action" href="#settings">License settings ↗</a></div>':!connected?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
+ +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(b.broker||'MT5')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
  +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeSetup(me,showDownload){
@@ -629,7 +660,7 @@ function nativeSetup(me,showDownload){
  var download=release.available
    ? '<a class="apx-action" href="/api/session/bot/download" download>Download Apex-V4.ex5</a>'
    : '<span class="apx-muted">Download pending publication</span>';
- return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip">'+esc(c.fresh?'Connected':'Offline')+'</span></div>'
+ return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip">'+esc(nativeConnectionLabel(me))+'</span></div>'
  +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong>'+esc(lic.account||'Not connected')+'</strong></div>'
  +(c.fresh&&c.basket?.eaVersion?'<div class="apx-line"><span class="apx-kicker">Connected Apex version</span><strong>'+esc(c.basket.eaVersion)+'</strong></div>':'')
  +(showDownload?'<div class="apx-line"><strong>Apex V4</strong>'+download+'</div>':'')
@@ -657,9 +688,9 @@ function pageDashboard(me){
 
 function apex4IntelligencePanel(s){
   if(s.mode==='APEX4_NATIVE_BASKET'){
-    var b=s.basket||{},price=function(x){return Number.isFinite(x)?x.toFixed(2):'—';},names={OUTLOOK:'Outlook only',BOTH:'Outlook + pullbacks',PULLBACK:'Pullbacks only'};
+    var b=s.basket||{},price=function(x){return Number.isFinite(x)?x.toFixed(2):'—';},names=NATIVE_STRATEGY_NAMES;
     var desired=s.strategy||'BOTH',applied=s.appliedStrategy;
-    var status=s.fresh?(s.status==='ARMED'?'Scanning & executing':'Paused'):'MT5 not connected';
+    var status=s.fresh?'MT5 execution status':'Awaiting MT5 telemetry';
     var rows=[['Strategy applied',applied?names[applied]:'Awaiting terminal'],
       ['Equity',price(b.equity)],['Free margin',price(b.freeMargin)],
       ['Entry',price(b.anchor)],['Basket target',price(b.target)],['Open positions',Number.isFinite(b.positions)?b.positions:'—'],
@@ -1448,7 +1479,7 @@ function renderAdmin(){
   var main = document.getElementById('main');
   if (!STATE.adminToken){
     main.innerHTML = '<div class="container"><h1 class="page-title">Admin Access</h1><p class="page-sub">Internal administration only. Not the normal Apex login.</p>'
-      + '<div class="card"><div class="field"><label>Admin Token</label><input type="password" id="admin-token-input"></div>'
+      + '<div class="card"><div class="field"><label for="admin-token-input">Admin Token</label><input type="password" id="admin-token-input"></div>'
       + '<button class="btn btn-primary" id="admin-token-go">Continue</button></div></div>';
     document.getElementById('admin-token-go').addEventListener('click', function(){
       STATE.adminToken = document.getElementById('admin-token-input').value.trim();
@@ -1456,18 +1487,73 @@ function renderAdmin(){
     });
     return;
   }
-  main.innerHTML = '<div class="container"><h1 class="page-title">Admin Console</h1><p class="page-sub">License issuance and raw backend state.</p><div id="admin-body"><div class="skel" style="height:200px"></div></div></div>';
+  main.innerHTML = '<div class="container"><h1 class="page-title">Admin Console</h1><p class="page-sub">Licenses, terminal execution health and bot releases.</p><div id="admin-body"><div class="skel" style="height:200px"></div></div></div>';
   Promise.all([adminApi('/api/admin/licenses'),adminApi('/api/admin/release')]).then(function(results){
     renderAdminLicenses(results[0].licenses||[],results[1].release||{});
-  }).catch(function(){
-    document.getElementById('admin-body').innerHTML = '<div class="card"><div class="empty-state"><h4>Invalid admin token</h4></div></div>';
-    STATE.adminToken = null;
+  }).catch(function(error){
+    var content=document.getElementById('admin-body');
+    if(!content)return;
+    if(error.status===401){
+      STATE.adminToken=null;
+      renderAdmin();
+      toast('Invalid admin token',true);
+      return;
+    }
+    content.innerHTML='<div class="card"><p role="alert">Admin data is temporarily unavailable.</p><button class="btn btn-ghost" id="admin-retry">Retry</button></div>';
+    document.getElementById('admin-retry').addEventListener('click',renderAdmin);
   });
 }
 function adminApi(path, opts){
   opts = opts||{};
   opts.headers = Object.assign({}, opts.headers||{}, {authorization:'Bearer '+STATE.adminToken});
   return api(path, opts);
+}
+function adminExecutionHealth(license){
+  var health=license.executionHealth||{},latest=health.latestDiagnostic||{},failure=health.lastFailedAuthorization||{};
+  var strategyNames={BOTH:'Outlook and Pullbacks',OUTLOOK:'Outlook',PULLBACK:'Pullbacks',OFF:'Off'};
+  var accountModes={DEMO:'Demo',REAL:'Real'};
+  var account=license.account==null?null:String(license.account).trim();
+  function flag(value,on,off){return value===true?on:value===false?off:null;}
+  function time(value){
+    if(value==null||value==='')return null;
+    var date=new Date(value);
+    return Number.isFinite(date.getTime())?date.toISOString().slice(0,19).replace('T',' ')+' UTC':null;
+  }
+  function availability(value){
+    if(value&&typeof value==='object')value=value.reason??value.available;
+    if(typeof value!=='string')return flag(value,'Available','Blocked');
+    return value.charAt(0)+value.slice(1).replace(/_/g,' ').toLowerCase();
+  }
+  var latestSummary=[latest.reason,Number.isInteger(latest.status)?'HTTP '+latest.status:null,time(latest.at)].filter(Boolean).join(' · ');
+  var rows=[
+    ['License status',license.status],
+    ['Account binding',flag(account===null?null:Boolean(account),'Bound','Unbound')],
+    ['MT5 account number',account],
+    ['Broker',health.broker],
+    ['Account type',accountModes[health.accountMode]],
+    ['EA version',health.eaVersion],
+    ['Last terminal contact',time(health.lastTerminalContact)],
+    ['Last successful authorization',time(health.lastSuccessfulAuthorization?.at)],
+    ['Last failed authorization',time(failure.at)],
+    ['Backend failure reason',failure.reason],
+    ['Last rejected MT5 account',failure.account],
+    ['API response latency',Number.isFinite(latest.latencyMs)?latest.latencyMs.toFixed(1)+' ms':null],
+    ['Dashboard execution preference',flag(health.dashboardArmed,'Armed','Paused')],
+    ['Terminal-reported execution permission',flag(health.terminalExecutionAllowed,'Permitted','Denied')],
+    ['Remote authorization acknowledged',flag(health.remoteArmed,'Armed','Paused')],
+    ['Authorization freshness',flag(health.authorizationFresh,'Fresh','Stale')],
+    ['Desired strategy',strategyNames[health.desiredStrategy]],
+    ['Applied strategy',strategyNames[health.appliedStrategy]],
+    ['Outlook availability',availability(health.outlookAvailability)],
+    ['Pullback availability',availability(health.pullbackAvailability)],
+    ['Desired stop loss',NATIVE_STOP_LOSS_NAMES[health.desiredStopLoss]],
+    ['Applied stop loss',NATIVE_STOP_LOSS_NAMES[health.appliedStopLoss]],
+    ['Most recent execution diagnostic',latestSummary],
+    ['Last terminal execution diagnostic',health.terminalDiagnostic]
+  ];
+  return '<details><summary class="admin-health-summary">Execution health</summary><dl class="admin-health-grid">'
+    +rows.map(function(row){return '<div><dt>'+esc(row[0])+'</dt><dd>'+esc(row[1]==null||row[1]===''?'Unavailable':row[1])+'</dd></div>';}).join('')
+    +'</dl></details>';
 }
 function renderAdminLicenses(licenses,release){
   var html = '<div class="card"><h3>Issue New License</h3>'
@@ -1477,15 +1563,16 @@ function renderAdminLicenses(licenses,release){
     + '<div class="field"><label>Expires (optional, YYYY-MM-DD)</label><input id="new-lic-expiry"></div>'
     + '</div><button class="btn btn-primary" id="new-lic-btn">Create License</button></div>';
 
-  html += '<div class="card"><h3>Licenses</h3>';
+  html += '<section class="card"><div class="release-head"><h3>Licenses</h3><button class="apx-action" id="admin-refresh" type="button">Refresh</button></div>';
   if (!licenses.length) html += '<div class="empty-state"><p>No licenses issued yet.</p></div>';
   licenses.forEach(function(l){
-    html += '<div class="row" style="flex-wrap:wrap;align-items:flex-start">'
-      + '<span class="k" style="flex:1;min-width:200px"><b>'+esc(l.key)+'</b><br><span style="color:var(--text-faint);font-size:11.5px">'+esc(l.status)+' · '+esc(l.accountProfile)+' · account: '+esc(l.account||'unbound')+'</span></span>'
-      + '<button class="btn btn-ghost" style="width:auto;padding:6px 12px;min-height:32px" data-toggle-lic="'+esc(l.key)+'" data-status="'+esc(l.status)+'">'+(l.status==='ACTIVE'?'Disable':'Enable')+'</button>'
-      + '</div>';
+    html += '<article class="admin-license-row"><div class="admin-license-header">'
+      + '<div class="admin-license-id">'+(l.customer?'<strong>'+esc(l.customer)+'</strong>':'')+'<code>'+esc(l.key)+'</code>'
+      + '<small>'+esc(l.status)+' · '+esc(l.accountProfile||'NORMAL')+' · '+esc(l.account?'MT5 '+l.account:'Unbound')+'</small></div>'
+      + '<button class="btn btn-ghost" data-toggle-lic="'+esc(l.key)+'" data-status="'+esc(l.status)+'">'+(l.status==='ACTIVE'?'Disable':'Enable')+'</button>'
+      + '</div>'+adminExecutionHealth(l)+'</article>';
   });
-  html += '</div>';
+  html += '</section>';
   var active=licenses.filter(function(l){return l.status==='ACTIVE';});
   html += '<div class="card release-card"><div class="release-head"><h3>Official Apex bot release</h3>'
     +pill(release.available?'v'+release.version+' Published':'Awaiting compiled .ex5',release.available?'green':'amber')+'</div>'
@@ -1503,6 +1590,7 @@ function renderAdminLicenses(licenses,release){
     +'<button class="btn btn-primary" id="apex-send-email" '+(!release.available||!active.length?'disabled':'')+'>Send Apex Bot &amp; Setup Email</button>'
     +'<div class="admin-release-note" id="apex-email-result" role="status" style="margin-top:12px">'+(!release.available?'Publish a compiled release before sending emails.':'Includes MT5 installation, activation, and optional Astra API key configuration.')+'</div></div>';
   document.getElementById('admin-body').innerHTML = html;
+  document.getElementById('admin-refresh').addEventListener('click',renderAdmin);
   document.getElementById('admin-publish-release').addEventListener('click', async function(){
     var btn=this,file=document.getElementById('admin-release-file').files[0];
     var status=document.getElementById('admin-release-status');

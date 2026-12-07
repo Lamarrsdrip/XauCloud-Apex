@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { explainNativeMarket } from '../intelligence/apex4-market-analysis.mjs';
 
-const now=1_700_000_000_000;
+const now=Date.UTC(2026,11,7,12);
 const line=(side,extra='')=>`${side} CONTINUATION MOMENTUM_RECOVERY score=7 native=4/6 depth=0.420 recovery=0.250 room=6.50 H1=1 M15=1 M5=-1 M1pressure=0.22${extra}`;
 function packet(over={}){
   return {observedAt:now, buyScore:0, sellScore:0, diagnostic:'Waiting for closed market evidence', quote:{bid:3700, ask:3700.2, atMs:now-500},
-    strategy:'BOTH', localOutlookEnabled:true, localPullbackEnabled:true, controlFresh:true, active:false, eaVersion:'4.110', ...over};
+    strategy:'BOTH', localOutlookEnabled:true, localPullbackEnabled:true, localExecutionAllowed:true, terminalArmed:true, remoteArmed:true,
+    controlFresh:true, active:false, positions:0, eaVersion:'4.116', ...over};
 }
+const strong={status:'STRONG', signal:{side:'SELL', id:'abc', entry:3700,publishedAt:now-1000,expiresAt:now+59000}};
 
 test('a startup zero is not a measured zero',()=>{
   const out=explainNativeMarket({basket:packet(), fresh:true, strategy:'BOTH', outlook:{status:'WAITING_FOR_PUBLIC_OUTLOOK', signal:null}, armed:true, now});
@@ -23,7 +25,7 @@ test('a startup zero is not a measured zero',()=>{
 });
 
 test('DEVELOPING is a genuine zero and is explained',()=>{
-  const out=explainNativeMarket({basket:packet({buyScore:0, sellScore:0, diagnostic:'BUY classroom: DEVELOPING | SELL classroom: '}), fresh:true, strategy:'PULLBACK', outlook:{status:'OUTLOOK_STANDARD', signal:null}, armed:true});
+  const out=explainNativeMarket({basket:packet({strategy:'PULLBACK', buyScore:0, sellScore:0, diagnostic:'BUY classroom: DEVELOPING | SELL classroom: '}), fresh:true, strategy:'PULLBACK', outlook:{status:'OUTLOOK_STANDARD', signal:null}, armed:true});
   assert.equal(out.buy.scoreState,'MEASURED_ZERO');
   assert.equal(out.buy.score,0);
   assert.equal(out.buy.classroom,'DEVELOPING');
@@ -41,7 +43,7 @@ test('DEVELOPING is a genuine zero and is explained',()=>{
 
 test('a weighted scan exposes only the measurements the terminal sent',()=>{
   const diagnostic=`BUY ${line('').replace(/^ /,'')} | SELL classroom: STRUCTURE_BROKEN`;
-  const out=explainNativeMarket({basket:packet({buyScore:7, sellScore:0, diagnostic, pullbackDiagnostic:'MARKET_DATA_UNAVAILABLE'}), fresh:true, strategy:'BOTH', outlook:{status:'STRONG', signal:{side:'SELL', id:'abc', entry:3700}}, armed:true});
+  const out=explainNativeMarket({basket:packet({buyScore:7, sellScore:0, diagnostic, pullbackDiagnostic:'MARKET_DATA_UNAVAILABLE'}), fresh:true, strategy:'BOTH', outlook:strong, armed:true, now});
   assert.equal(out.buy.scoreState,'MEASURED');
   assert.equal(out.buy.classroom,'MOMENTUM_RECOVERY');
   assert.deepEqual(out.market.trend,{h1:1,m15:1,m5:-1});
@@ -83,7 +85,7 @@ test('stale telemetry hides scores and a missing packet is not zero',()=>{
 });
 
 test('an open outlook basket is separated from pullback scoring',()=>{
-  const out=explainNativeMarket({basket:packet({active:true, entrySource:'CANONICAL_STRONG_OUTLOOK:sig-1', buyScore:6, sellScore:1, diagnostic:'BUY classroom: DEVELOPING | SELL late extended entry'}), fresh:true, strategy:'BOTH', outlook:{status:'STRONG', signal:{side:'BUY', id:'sig-1'}}, armed:true});
+  const out=explainNativeMarket({basket:packet({active:true, positions:1, entrySource:'CANONICAL_STRONG_OUTLOOK:sig-1', buyScore:6, sellScore:1, diagnostic:'BUY classroom: DEVELOPING | SELL late extended entry'}), fresh:true, strategy:'BOTH', outlook:strong, armed:true, now});
   assert.equal(out.engine.scanning,false);
   assert.match(out.engine.text,/does not run while a basket is open/);
   assert.equal(out.outlook.state,'IN_POSITION');
@@ -92,6 +94,49 @@ test('an open outlook basket is separated from pullback scoring',()=>{
   assert.equal(out.buy.score,6);
   assert.match(out.errors.join('\n'),/early exit/);
   assert.equal(out.sell.gate,'late extended entry');
+});
+
+test('execution projection independently evaluates both strategies for every reported control combination',()=>{
+  const diagnostic=`${line('BUY')} | SELL classroom: STRUCTURE_BROKEN`;
+  const booleans=[true,false];
+  for(const localExecutionAllowed of [true,false,null])
+  for(const localOutlookEnabled of booleans)
+  for(const localPullbackEnabled of booleans)
+  for(const armed of booleans)
+  for(const remoteArmed of booleans)
+  for(const controlFresh of booleans)
+  for(const matching of booleans)
+  for(const active of booleans){
+    const terminalArmed=localExecutionAllowed===true&&remoteArmed&&controlFresh;
+    const basket=packet({localExecutionAllowed,localOutlookEnabled,localPullbackEnabled,remoteArmed,controlFresh,active,terminalArmed,
+      strategy:matching?'BOTH':'PULLBACK',diagnostic,buyScore:7});
+    const out=explainNativeMarket({basket,fresh:true,strategy:'BOTH',outlook:strong,armed,now});
+    const eligible=terminalArmed&&armed&&matching&&!active;
+    assert.equal(out.outlook.availability.available,eligible&&localOutlookEnabled,JSON.stringify({basket,armed}));
+    assert.equal(out.pullback.availability.available,eligible&&localPullbackEnabled,JSON.stringify({basket,armed}));
+    assert.equal(out.outlook.state==='ELIGIBLE',eligible&&localOutlookEnabled);
+    assert.equal(out.pullback.state==='QUALIFIED',eligible&&localPullbackEnabled);
+  }
+});
+
+test('permission restriction, Outlook outage, and reported position state are independent',()=>{
+  const market=options=>explainNativeMarket({fresh:true,strategy:'BOTH',outlook:strong,armed:true,now,...options});
+  const denied=market({basket:packet({localExecutionAllowed:false,terminalArmed:false})});
+  assert.equal(denied.outlook.why,'Your MT5 terminal is connected, but it is reporting that automated execution is not permitted. Check the EA’s individual trading permissions and broker account restrictions.');
+  assert.equal(denied.pullback.why,denied.outlook.why);
+  assert.doesNotMatch(market({basket:packet({localExecutionAllowed:false}),fresh:false}).outlook.why,/not permitted/);
+  const outage=market({basket:packet({buyScore:7,diagnostic:`${line('BUY')} | SELL classroom: STRUCTURE_BROKEN`}),outlook:{status:'BRIDGE_UNAVAILABLE'}});
+  assert.equal(outage.outlook.state,'SKIPPED');
+  assert.equal(outage.pullback.state,'QUALIFIED');
+  assert.equal(market({basket:packet(),now:strong.signal.expiresAt}).outlook.state,'SKIPPED');
+  const pending=market({basket:packet({active:true,positions:0,entrySource:'CANONICAL_STRONG_OUTLOOK:abc'}),strategy:'OFF',armed:false});
+  assert.equal(pending.outlook.state,'BASKET_ACTIVE');
+  assert.match(pending.outlook.why,/No open position is confirmed/);
+  const position=market({basket:packet({active:true,positions:1,entrySource:'NATIVE_XAUCLOUD_PULLBACK:REJECTION'}),strategy:'OFF',armed:false});
+  assert.equal(position.pullback.state,'IN_POSITION');
+  const filter=market({basket:packet({strongPullbacksOnly:true,pullbackDiagnostic:'FILTER_NOT_STRONG'})});
+  assert.equal(filter.pullback.state,'BLOCKED');
+  assert.match(filter.pullback.why,/STRONG filter/);
 });
 
 test('a truncated diagnostic is reported instead of invented',()=>{

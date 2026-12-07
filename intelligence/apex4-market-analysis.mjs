@@ -1,5 +1,7 @@
 // Read-only explanation of the native terminal packet. Does not invent scores,
 // grades, or checklist items the EA did not send.
+import { nativeControlState, NATIVE_PERMISSION_DENIED_MESSAGE } from './apex4-native-basket-contract.mjs';
+
 const WAITING = 'Waiting for closed market evidence';
 const STOP_OUT = 'Broker stop-out: additional entries paused; remaining basket managed';
 const GATES = Object.freeze({
@@ -50,7 +52,9 @@ const PULLBACK_NOTE = Object.freeze({
   AUTHORIZATION_UNAVAILABLE: 'Terminal authorization is missing or older than the control window.',
   OWNER_ENTRY_WINDOW_CLOSED: 'New entries are paused from 21:00 to 00:00 UTC.',
   OWNER_ENTRY_WINDOW_SIGNAL_EXPIRED: 'This pullback carried over from the previous UTC trading date and has expired.',
-  TERMINAL_TRADE_DISABLED: 'Algo Trading or Apex execution is off in MT5.',
+  TERMINAL_TRADE_DISABLED: 'MT5 reported that automated execution was not permitted at the last entry check.',
+  FILTER_BLOCKED: 'MT5 reported that the configured pullback filters blocked the entry.',
+  FILTER_NOT_STRONG: 'MT5 reported that the pullback did not pass its STRONG filter.',
   EXISTING_EXPOSURE: 'Existing exposure blocks a new pullback basket.',
   INVALID_VOLUME: 'Broker volume rules blocked the order.',
   TARGET_PASSED: 'The quote passed the basket target before entry.',
@@ -60,7 +64,7 @@ const PULLBACK_NOTE = Object.freeze({
   ENTRY_UNCERTAIN: 'MT5 has not confirmed the order.',
   ENTRY_FILLED: 'The pullback entry filled.',
 });
-const ORDER_CODES = new Set(['EPISODE_ALREADY_EXECUTED','PULLBACK_DISABLED','DASHBOARD_STOPPED','AUTHORIZATION_UNAVAILABLE','TERMINAL_TRADE_DISABLED','EXISTING_EXPOSURE','INVALID_VOLUME','TARGET_PASSED','STATE_SAVE_FAILED','BROKER_REJECTED','BROKER_MARGIN_OR_VOLUME','ENTRY_UNCERTAIN','ENTRY_FILLED','CONFLICTING_PULLBACKS']);
+const ORDER_CODES = new Set(['EPISODE_ALREADY_EXECUTED','PULLBACK_DISABLED','DASHBOARD_STOPPED','AUTHORIZATION_UNAVAILABLE','TERMINAL_TRADE_DISABLED','OWNER_ENTRY_WINDOW_CLOSED','OWNER_ENTRY_WINDOW_SIGNAL_EXPIRED','FILTER_BLOCKED','FILTER_NOT_STRONG','EXISTING_EXPOSURE','INVALID_VOLUME','TARGET_PASSED','STATE_SAVE_FAILED','BROKER_REJECTED','BROKER_MARGIN_OR_VOLUME','ENTRY_UNCERTAIN','CONFLICTING_PULLBACKS']);
 const WEIGHTS = Object.freeze([
   ['H1 trend agrees', 2], ['M15 trend agrees', 1], ['M5 trend agrees', 1],
   ['M1 momentum', 1], ['M1 pressure', 1], ['M1 acceleration', 1],
@@ -161,51 +165,66 @@ function marketView(buy, sell){
     momentumNote:`M1 pressure ${a.pressure}. The separate momentum figure used as a 1-point weight is not in the packet.`};
 }
 
-function outlookDecision({strategy, armed, outlook, basket, fresh, blockedReason}){
+const EXECUTION_WHY=Object.freeze({
+  TERMINAL_UNAVAILABLE:'No current terminal report is available.',
+  DASHBOARD_PAUSED:'Auto trading is paused.',
+  MT5_EXECUTION_DISABLED:NATIVE_PERMISSION_DENIED_MESSAGE,
+  AUTHORIZATION_STALE:'There is no fresh authorization for the saved settings.',
+  AUTHORIZATION_UNREPORTED:'MT5 has not reported a current authorization.',
+  REMOTE_PAUSE_ACKNOWLEDGED:'MT5 still reports a paused authorization.',
+  STRATEGY_NOT_APPLIED:'Waiting for MT5 to apply the saved strategy.',
+  STOP_LOSS_NOT_APPLIED:'Waiting for MT5 to apply the saved stop-loss setting.',
+  MT5_PERMISSION_UNREPORTED:'MT5 has not reported whether it permits automated execution.',
+  MT5_STRATEGY_UNREPORTED:'MT5 has not reported whether this strategy is enabled locally.',
+  MT5_EXECUTION_UNCONFIRMED:'MT5 has not confirmed readiness for new entries.',
+});
+
+function outlookDecision({strategy, outlook, basket, fresh, availability, now}){
   const enabled=strategy==='BOTH'||strategy==='OUTLOOK';
   const status=outlook?.status||'UNKNOWN';
   const signal=outlook?.signal||null;
-  const base={name:'Hourly Outlook', enabled, status};
-  if(!enabled)return {...base, enabled:false, state:'OFF', why:'Hourly Outlook is switched off. Pullbacks are not used as a substitute.', signal:null};
-  if(!fresh)return {...base, state:'NOT_EXECUTING', why:'No fresh terminal packet, so Outlook execution cannot be confirmed.', signal:null};
+  const base={name:'Hourly Outlook', enabled, status, availability};
   if(basket?.active&&String(basket.entrySource||'').startsWith('CANONICAL_STRONG_OUTLOOK:')){
     const id=String(basket.entrySource).slice('CANONICAL_STRONG_OUTLOOK:'.length)||'id not included';
-    return {...base, state:'IN_POSITION', why:`This basket was opened from Hourly Outlook (${id}).`, signal};
+    if(basket.positions>0)return {...base, state:'IN_POSITION', why:`MT5 reports open positions from Hourly Outlook (${id}).`, signal:null};
+    return {...base, state:'BASKET_ACTIVE', why:`MT5 reports an active Outlook basket (${id}). No open position is confirmed.`, signal:null};
   }
-  if(!armed)return {...base, state:'SKIPPED', why:'Auto trading is paused, so a STRONG signal is not sent for execution.', signal:null};
-  if(basket?.localOutlookEnabled===false)return {...base, state:'SKIPPED', why:'The MT5 Outlook switch is off.', signal:null};
-  if(blockedReason==='MT5_EXECUTION_DISABLED')return {...base, state:'SKIPPED', why:'MT5 Algo Trading or Apex execution is disabled.', signal:null};
-  if(blockedReason==='MT5_STRATEGY_DISABLED')return {...base, state:'SKIPPED', why:'The selected strategy is disabled in MT5 Inputs.', signal:null};
-  if(basket?.controlFresh===false)return {...base, state:'SKIPPED', why:'Terminal authorization is older than the control window.', signal:null};
+  if(!enabled)return {...base, state:'OFF', why:'Hourly Outlook is switched off.', signal:null};
+  if(!fresh)return {...base, state:'NOT_EXECUTING', why:'No fresh terminal packet, so Outlook execution cannot be confirmed.', signal:null};
+  if(availability.reason==='MT5_STRATEGY_DISABLED')return {...base, state:'SKIPPED', why:'The MT5 Outlook switch is off.', signal:null};
+  if(availability.reason==='BASKET_ACTIVE')return {...base, state:'PAUSED', why:'A basket is open. Outlook does not start a second basket.', signal:null};
+  if(!availability.available)return {...base, state:'SKIPPED', why:EXECUTION_WHY[availability.reason], signal:null};
   if(status!=='STRONG'||!signal)return {...base, state:'SKIPPED', why:OUTLOOK_WHY[status]||`Source status ${status} is not STRONG, so Outlook will not enter.`, signal:null};
-  if(basket?.active)return {...base, state:'SKIPPED', why:`STRONG ${signal.side} is current, but a basket is already open. Outlook does not start a second basket.`, signal};
+  if(!Number.isSafeInteger(signal.expiresAt)||!Number.isSafeInteger(signal.publishedAt)||signal.publishedAt>now||signal.expiresAt<=now)
+    return {...base, state:'SKIPPED', why:OUTLOOK_WHY.OUTLOOK_EXPIRED, signal:null};
+  if(new Date(now).getUTCHours()>=21||new Date(signal.publishedAt).getUTCHours()>=21)
+    return {...base, state:'SKIPPED', why:PULLBACK_NOTE.OWNER_ENTRY_WINDOW_CLOSED, signal:null};
   return {...base, state:'ELIGIBLE', why:`STRONG ${signal.side} is inside the freshness window. The terminal may attempt entry. This packet does not confirm a fill.`, signal};
 }
 
-function pullbackDecision({strategy, armed, basket, fresh, blockedReason, conflict, qualified, scanned}){
+function pullbackDecision({strategy, basket, fresh, availability, conflict, qualified, scanned}){
   const enabled=strategy==='BOTH'||strategy==='PULLBACK';
   const code=basket?.pullbackDiagnostic||null;
   const staleScan=scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE');
   const liveCode=staleScan?null:code;
   const note=liveCode?(PULLBACK_NOTE[liveCode]||`Execution status ${liveCode} was received and is not a known code.`):null;
-  const base={name:'Pullbacks', enabled, executionNote:note, executionCode:liveCode};
-  if(!enabled)return {...base, enabled:false, state:'OFF', why:'Native pullbacks are switched off. Hourly Outlook is a separate path.'};
-  if(!fresh)return {...base, state:'NOT_EXECUTING', why:'No fresh terminal packet, so pullback execution cannot be confirmed.'};
+  const base={name:'Pullbacks', enabled, availability, executionNote:note, executionCode:liveCode};
   if(basket?.active&&String(basket.entrySource||'').startsWith('NATIVE_XAUCLOUD_PULLBACK')){
     const stage=String(basket.entrySource).split(':')[1]||'stage not included';
-    return {...base, state:'IN_POSITION', why:`This basket was opened from a pullback (${stage}). Scoring pauses while it is open.`};
+    if(basket.positions>0)return {...base, state:'IN_POSITION', why:`MT5 reports open positions from a pullback (${stage}). Scoring pauses while it is open.`};
+    return {...base, state:'BASKET_ACTIVE', why:`MT5 reports an active pullback basket (${stage}). No open position is confirmed.`};
   }
-  if(basket?.localPullbackEnabled===false)return {...base, state:'SKIPPED', why:'The MT5 pullback switch is off, so a qualified scan is not executed.'};
-  if(!armed)return {...base, state:'SKIPPED', why:'Auto trading is paused.'};
-  if(blockedReason==='MT5_EXECUTION_DISABLED')return {...base, state:'SKIPPED', why:'MT5 Algo Trading or Apex execution is disabled.'};
-  if(blockedReason==='MT5_STRATEGY_DISABLED')return {...base, state:'SKIPPED', why:'The selected strategy is disabled in MT5 Inputs.'};
-  if(basket?.active)return {...base, state:'PAUSED', why:'A basket is open, so the pullback scanner is not running and will not add another basket.'};
-  if(code==='ENTRY_FILLED')return {...base, state:'ENTERED', why:note};
-  if(code&&ORDER_CODES.has(code)&&!(scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE')))
-    return {...base, state:code==='CONFLICTING_PULLBACKS'?'SKIPPED':'BLOCKED', why:note};
-  if(!scanned&&(code==='WAITING_M10'||code==='MARKET_DATA_UNAVAILABLE'))return {...base, state:'WAITING', why:note};
+  if(!enabled)return {...base, state:'OFF', why:'Native pullbacks are switched off.'};
+  if(!fresh)return {...base, state:'NOT_EXECUTING', why:'No fresh terminal packet, so pullback execution cannot be confirmed.'};
+  if(availability.reason==='MT5_STRATEGY_DISABLED')return {...base, state:'SKIPPED', why:'The MT5 pullback switch is off.'};
+  if(availability.reason==='BASKET_ACTIVE')return {...base, state:'PAUSED', why:'The pullback scanner pauses while a basket is open.'};
+  if(!availability.available)return {...base, state:'SKIPPED', why:EXECUTION_WHY[availability.reason]};
+  if(liveCode==='ENTRY_FILLED')return {...base, state:'ENTERED', why:'MT5’s latest execution diagnostic reports a pullback fill.'};
+  if(ORDER_CODES.has(liveCode))return {...base, state:liveCode==='CONFLICTING_PULLBACKS'?'SKIPPED':'BLOCKED', why:note};
+  if(liveCode==='WAITING_M10'||liveCode==='MARKET_DATA_UNAVAILABLE')return {...base, state:'WAITING', why:note};
   if(!scanned)return {...base, state:'WAITING', why:'Pullback scan has not finished. Hourly Outlook is decided separately.'};
   if(conflict)return {...base, state:'SKIPPED', why:'Both sides qualified within one point of each other. The terminal skips both.'};
+  if(qualified&&basket?.strongPullbacksOnly===true)return {...base, state:'SCANNED', why:`The last scan found ${qualified} evidence. MT5 applies its STRONG filter before entry.`};
   if(qualified)return {...base, state:'QUALIFIED', why:`The last scan qualified ${qualified}. No fill is confirmed in this packet.`};
   return {...base, state:'SKIPPED', why:'Neither side qualified. The score and classroom lines are the reason.'};
 }
@@ -218,7 +237,7 @@ function chosenSide(buy, sell, conflict){
   return null;
 }
 
-export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', outlook=null, armed=false, blockedReason=null}={}){
+export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', outlook=null, armed=false, control, now=Date.now()}={}){
   const diagnostic=typeof basket?.diagnostic==='string'?basket.diagnostic:null;
   const truncated=!!diagnostic&&diagnostic.length>=200;
   const parts=splitDiagnostic(diagnostic);
@@ -278,6 +297,7 @@ export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', o
   else if(engineScanning)engineText='Scan complete. BUY and SELL were both scored in this packet.';
   else engineText='The terminal is connected. This packet is not a completed two-sided scan.';
   const liveBasket=fresh?basket:null;
+  const {strategies}=control??nativeControlState(liveBasket,armed,strategy);
   return {
     schema:'APEX_NATIVE_ANALYSIS_V1',
     engine:{
@@ -292,8 +312,8 @@ export function explainNativeMarket({basket=null, fresh=false, strategy='OFF', o
     weights:WEIGHTS.map(([label,points])=>({label,points,observed:false})),
     missing:['Individual weight checklist (which of the 13 weights fired)','Numeric M1 momentum','Dedicated analysis timestamp'],
     buy, sell, market, conflict:!!parts.conflict,
-    outlook:outlookDecision({strategy,armed,outlook,basket:liveBasket,fresh,blockedReason}),
-    pullback:pullbackDecision({strategy,armed,basket:liveBasket,fresh,blockedReason,conflict:!!parts.conflict,qualified:chosenSide(buy,sell,!!parts.conflict),scanned}),
+    outlook:outlookDecision({strategy,outlook,basket:liveBasket,fresh,availability:strategies.outlook,now}),
+    pullback:pullbackDecision({strategy,basket:liveBasket,fresh,availability:strategies.pullback,conflict:!!parts.conflict,qualified:chosenSide(buy,sell,!!parts.conflict),scanned}),
     rawDiagnostic:diagnostic, diagnosticTruncated:truncated, errors,
   };
 }

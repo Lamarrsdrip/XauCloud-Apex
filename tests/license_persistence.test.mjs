@@ -9,8 +9,8 @@ test('license/session persistence contract is deployment-safe', () => {
   assert.match(server, /const LEGACY_DATA=path\.join\(__dirname,'data'\)/);
   assert.match(server, /resolvePersistentDataDir\(\{legacyDataDir:LEGACY_DATA,env:process\.env/);
   assert.match(server, /SESSION_TTL_DAYS/);
-  assert.match(server, /async function migrateLegacyData/);
-  assert.match(server, /licenseStatusFor\(licenses\[s\.lic\]\)/);
+  assert.match(server, /openLicenseStore\(DATA,\{requireVerifiedBackup:/);
+  assert.match(server, /licenseStatusFor\(licenseStore\.getLicense\(s\.lic\)\)/);
 
   assert.match(service, /StateDirectory=xaucloud-apex/);
   assert.match(service, /DATA_DIR=\/var\/lib\/xaucloud-apex/);

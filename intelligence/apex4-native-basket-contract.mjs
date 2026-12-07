@@ -103,10 +103,44 @@ export function nativeStrategyWire({armed,strategy,plan,signal,now=Date.now(),st
  return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|')+tail;
 }
 
-// New terminals report actual local permissions separately from remote command acknowledgement.
-export function nativeControlState(snapshot,armed,strategy){
- if(!snapshot)return {inSync:null,blockedReason:null};
- const blockedReason=armed&&snapshot.localExecutionAllowed===false?'MT5_EXECUTION_DISABLED':armed&&((strategy==='BOTH'||strategy==='PULLBACK')&&snapshot.localPullbackEnabled===false||(strategy==='BOTH'||strategy==='OUTLOOK')&&snapshot.localOutlookEnabled===false)?'MT5_STRATEGY_DISABLED':null;
- const inSync=snapshot.terminalArmed===null?null:!blockedReason&&snapshot.controlFresh!==false&&(snapshot.remoteArmed==null||snapshot.remoteArmed===armed)&&snapshot.terminalArmed===armed&&snapshot.strategy===strategy;
- return {inSync,blockedReason};
+export const NATIVE_PERMISSION_DENIED_MESSAGE='Your MT5 terminal is connected, but it is reporting that automated execution is not permitted. Check the EA’s individual trading permissions and broker account restrictions.';
+
+// A terminal's effective armed flag combines the remote grant with local permissions.
+// The remote acknowledgement and the two local strategy switches are independent.
+export function nativeControlState(snapshot,armed,strategy,{stopLoss,authorizationCurrent}={}){
+ const terminalPermission=snapshot?.localExecutionAllowed??null;
+ const terminalFresh=snapshot?.controlFresh??null;
+ const authorizationFresh=authorizationCurrent===false?false:terminalFresh;
+ const remoteArmed=snapshot?.remoteArmed??null;
+ const effectiveArmed=snapshot?.terminalArmed??null;
+ const stopLossMatches=snapshot?.stopLossControl!==true||stopLoss===undefined||snapshot.stopLossMode===stopLoss;
+ const reportedArmed=remoteArmed??(terminalFresh===null?effectiveArmed:null);
+ let inSync=null;
+ if(snapshot&&(reportedArmed!==null||authorizationFresh===false)){
+  inSync=authorizationFresh!==false&&reportedArmed===armed&&snapshot.strategy===strategy&&stopLossMatches;
+ }
+ const blockedReason=terminalPermission===false?'MT5_EXECUTION_DISABLED':null;
+
+ function availability(mode,localEnabled){
+  let reason=null;
+  if(strategy!=='BOTH'&&strategy!==mode)reason='DASHBOARD_STRATEGY_DISABLED';
+  else if(!snapshot)reason='TERMINAL_UNAVAILABLE';
+  else if(!armed)reason='DASHBOARD_PAUSED';
+  else if(blockedReason)reason=blockedReason;
+  else if(localEnabled===false)reason='MT5_STRATEGY_DISABLED';
+  else if(authorizationFresh===false)reason='AUTHORIZATION_STALE';
+  else if(authorizationFresh!==true)reason='AUTHORIZATION_UNREPORTED';
+  else if(remoteArmed===false)reason='REMOTE_PAUSE_ACKNOWLEDGED';
+  else if(remoteArmed!==true)reason='AUTHORIZATION_UNREPORTED';
+  else if(snapshot.strategy!==strategy)reason='STRATEGY_NOT_APPLIED';
+  else if(!stopLossMatches)reason='STOP_LOSS_NOT_APPLIED';
+  else if(terminalPermission===null)reason='MT5_PERMISSION_UNREPORTED';
+  else if(localEnabled!==true)reason='MT5_STRATEGY_UNREPORTED';
+  else if(effectiveArmed!==true)reason='MT5_EXECUTION_UNCONFIRMED';
+  else if(snapshot.active)reason='BASKET_ACTIVE';
+  return {available:reason===null,reason,localEnabled:localEnabled??null};
+ }
+
+ return {inSync,blockedReason,terminalPermission,permissionMessage:blockedReason?NATIVE_PERMISSION_DENIED_MESSAGE:null,authorizationFresh,remoteArmed,effectiveArmed,
+  strategies:{outlook:availability('OUTLOOK',snapshot?.localOutlookEnabled),pullback:availability('PULLBACK',snapshot?.localPullbackEnabled)}};
 }

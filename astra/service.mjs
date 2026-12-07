@@ -58,7 +58,7 @@ export const THESIS_SCHEMA={type:'object',additionalProperties:false,required:['
 const THESIS_PROMPT='\n\nRESEARCH THESIS MODE: take your time and investigate the developing setup in depth. Return a CONDITIONAL plan for the next minutes: what must happen to enter, what invalidates it, where it becomes late, and targets. Prices must come from the supplied market data. This is research for a later fast decision, not an order.';
 const THESIS_TTL_MS=10*60000;
 
-export function createAstraService({dataDir,emit=async()=>{},fetchImpl=fetch,clock=Date.now,timeoutMs=7500,publicOutlook=async()=>null}={}) {
+export function createAstraService({dataDir,emit=async()=>{},fetchImpl=fetch,clock=Date.now,timeoutMs=7500,publicOutlook=async()=>null,nativeChatBinding=()=>undefined}={}) {
   const vault=createAstraVault(dataDir),jobs=new Map(),last=new Map(),running=new Map(),recent=new Map();
   const learning=createLearning(dataDir,{clock}),chats=createConversations(dataDir,{clock});
   const lab=createLab(dataDir,{clock,learning,modelPredict:async(license,e)=>{
@@ -195,7 +195,13 @@ export function createAstraService({dataDir,emit=async()=>{},fetchImpl=fetch,clo
         const history=conv?conv.messages.slice(-24).map(({role,text})=>({role,text:text.slice(0,6000)})):(input.history||[]);
         const researchModel=settings.researchModel||settings.model,researchProvider=providerForModel(researchModel);
         if(!settings.availableProviders.includes(researchProvider))throw failure('NO_API_KEY');
-        const apex4Context=(process.env.APEX4_CANDIDATE==='1'||process.env.APEX4_NATIVE_BASKET==='1'||(process.env.NODE_ENV==='production'&&process.env.APEX4_NATIVE_BASKET!=='0'))?await import('../intelligence/apex4-runtime.mjs').then(async m=>m.nativeChatContext(license,clock(),await publicOutlook())):null;
+        const apex4Chat=process.env.APEX4_CANDIDATE==='1'||process.env.APEX4_NATIVE_BASKET==='1'||(process.env.NODE_ENV==='production'&&process.env.APEX4_NATIVE_BASKET!=='0');
+        let apex4Context=null;
+        if(apex4Chat){
+          const runtime=await import('../intelligence/apex4-runtime.mjs');
+          const outlook=await publicOutlook();
+          apex4Context=await runtime.nativeChatContext(license,clock(),outlook,()=>nativeChatBinding(license));
+        }
         const result=await vault.withKey(license,key=>callAstraChat({key,model:researchModel,effort:settings.researchModel?settings.researchEffort:settings.reasoningEffort,
           input:{message:input.message,image:input.image??null,history},context:apex4Context?null:snapshots.get(license),fetchImpl,now:clock(),onDelta,apex4Context}),researchProvider);
         const after=await vault.settings(license);

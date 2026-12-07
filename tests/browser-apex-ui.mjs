@@ -1,7 +1,8 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch({headless:true});
+import { nativeControlState, NATIVE_PERMISSION_DENIED_MESSAGE } from '../intelligence/apex4-native-basket-contract.mjs';
+const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||undefined});
 const savedChatId='5ef30eb6-1abe-4daa-b3e1-5944d788973b';
 const chart=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WQagAAAAASUVORK5CYII=','base64');
 const recommendation='**SELL — Bearish pullback**\n\n**Entry:** 3654.20\nStop loss: 3658.50\nTP1: 3650.00\nTP2: 3646.00\nTP3: 3640.00\n\n**Reason:** Bearish structure is intact.';
@@ -189,6 +190,27 @@ try{
   assert.equal(await page.getByText('Apex 4 demo preview',{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-native-settings-'+size.width+'.png'});
+
+  const snapshot={strategy:'BOTH',terminalArmed:true,controlFresh:true,remoteArmed:true,localExecutionAllowed:true,
+    localOutlookEnabled:true,localPullbackEnabled:false,positions:0,stopLossControl:true,stopLossMode:'SL100'};
+  const connectedNative={...dashboard.candidate,strategy:'BOTH',appliedStrategy:'BOTH',fresh:true,basket:snapshot,
+    stopLoss:'SL100',appliedStopLoss:'SL100',stopLossControl:true,control:nativeControlState(snapshot,true,'BOTH',{stopLoss:'SL100'})};
+  dashboard={...dashboard,mt5:{status:'CONNECTED'},candidate:connectedNative};
+  await page.goto('https://apex.test/');
+  await page.getByText('Available for new entries',{exact:true}).waitFor();
+  await page.getByText('Off in MT5',{exact:true}).waitFor();
+  await page.getByText('Execution status',{exact:true}).click();
+  await page.locator('.apx-line').filter({hasText:'Remote authorization'}).getByText('Armed',{exact:true}).waitFor();
+  await page.locator('.apx-line').filter({hasText:'Authorization freshness'}).getByText('Current',{exact:true}).waitFor();
+  assert.equal(await page.getByText(NATIVE_PERMISSION_DENIED_MESSAGE,{exact:true}).count(),0);
+  const deniedSnapshot={...snapshot,localExecutionAllowed:false,terminalArmed:false};
+  dashboard={...dashboard,candidate:{...connectedNative,basket:deniedSnapshot,control:nativeControlState(deniedSnapshot,true,'BOTH')}};
+  await page.goto('https://apex.test/');
+  await page.getByText(NATIVE_PERMISSION_DENIED_MESSAGE,{exact:true}).waitFor();
+  assert.equal(await page.getByText('Available for new entries',{exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.screenshot({path:'apex-native-execution-'+size.width+'.png'});
+
   await page.locator('[data-nav="campaigns"]:visible').click();
   await page.getByRole('heading',{name:'Trades',exact:true}).waitFor();
   assert.equal(await page.locator('#apx-outlook-toggle').count(),0);

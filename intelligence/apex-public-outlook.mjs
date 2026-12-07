@@ -12,12 +12,22 @@ export function normalizePublicOutlook(body,now=Date.now()){
 }
 export function createPublicOutlookReader(request,{clock=Date.now,cacheMs=300}={}){
  let pending=null,cached=null;
- return async()=>{
+ return async({signal}={})=>{
+  if(signal?.aborted)return none('CANONICAL_OUTLOOK_UNAVAILABLE');
   const now=clock();
   if(!pending&&(!cached||now-cached.at>=cacheMs)){
    pending=Promise.resolve().then(request).then(body=>{cached={at:clock(),body};},()=>{cached={at:clock(),body:null};}).finally(()=>{pending=null;});
   }
-  if(pending)await pending;
+  if(pending&&signal){
+   let abort;
+   const deadline=new Promise(resolve=>{
+    abort=()=>resolve(false);
+    signal.addEventListener('abort',abort,{once:true});
+   });
+   try{
+    if(!await Promise.race([pending.then(()=>true),deadline]))return none('CANONICAL_OUTLOOK_UNAVAILABLE');
+   }finally{signal.removeEventListener('abort',abort);}
+  }else if(pending)await pending;
   return normalizePublicOutlook(cached?.body,clock());
  };
 }

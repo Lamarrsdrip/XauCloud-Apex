@@ -1403,9 +1403,9 @@ const server=http.createServer(async(req,res)=>{
       if(!valid)return send(403,'NONE|NOT_BOUND');
       if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
       // Chat reads this sanitized terminal observation even when Outlook is off.
-      const chatObservation=apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
+      // Observation is independent of trading authority; never wait for chat before serving a canonical Outlook.
+      void apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
       if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy,stopLoss}));
-      await chatObservation;
       if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy,stopLoss}));
       if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
       try{

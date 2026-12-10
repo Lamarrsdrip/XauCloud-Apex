@@ -1357,13 +1357,16 @@ const server=http.createServer(async(req,res)=>{
     const u=new URL(req.url,'http://localhost');
     const ip=clientIp(req);
 
-    if(req.method==='GET'&&u.pathname==='/health')
+    if(req.method==='GET'&&u.pathname==='/health'){
+      const release=await RELEASE_STORE.status().catch(()=>null);
       return json(res,200,{ok:true,service:'xaucloud-apex',
         version:NATIVE_RELEASE?.version??MANIFEST.version,buildId:NATIVE_RELEASE?.buildId??MANIFEST.buildId,eaVersion:NATIVE_RELEASE?.product??MANIFEST.eaVersion,candidateMode:APEX4_NATIVE_PREVIEW?'APEX4_NATIVE_BASKET':APEX4_PREVIEW?'APEX4_DEMO':null,
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style'});
+        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style',
+        publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
+    }
 
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
     // Pullbacks remain local; no independent Outlook regrading.

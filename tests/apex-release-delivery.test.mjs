@@ -98,3 +98,34 @@ test('compiled EX5 downloads require an active license; upload and email are adm
     await fs.rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test('corrects a stale native label only for the exact approved EX5 and preserves the same binary', async () => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'apex-label-'));
+  try {
+    const binary = Buffer.alloc(20_000, 0xa9);
+    const sha256 = crypto.createHash('sha256').update(binary).digest('hex');
+    const old = createReleaseStore({ dataDir, expectedVersion: '4.115', nativeRelease: { filename: 'Apex-V4.ex5' } });
+    const legacy = await old.publish({ version: '4.115', fileBase64: binary.toString('base64'), confirmed: true });
+    const dir = path.join(dataDir, 'bot-releases/apex-v4');
+    const recordPath = path.join(dir, 'latest.json');
+    const record = await fs.readFile(recordPath, 'utf8');
+    const current = createReleaseStore({ dataDir, expectedVersion: '4.117', nativeRelease: {
+      filename: 'Apex-V4.ex5', sha256, legacyPublishedLabel: '4.115'
+    } });
+    assert.deepEqual(await current.status(), { ...legacy, version: '4.117' });
+    assert.deepEqual((await current.binary()).data, binary);
+    assert.equal((await current.binary()).record.version, '4.117');
+    assert.equal(await fs.readFile(recordPath, 'utf8'), record);
+    const different = Buffer.alloc(binary.length, 0x9c);
+    await assert.rejects(current.publish({ version: '4.117', fileBase64: different.toString('base64'), confirmed: true }),
+      /compiled_release_is_not_approved_build/);
+    await fs.writeFile(path.join(dir, JSON.parse(record).file), different);
+    assert.equal((await current.status()).available, false);
+    await assert.rejects(current.binary(), /compiled_release_not_published/);
+    await old.publish({ version: '4.115', fileBase64: different.toString('base64'), confirmed: true });
+    assert.equal((await current.status()).available, false);
+    assert.equal((await current.publish({ version: '4.117', fileBase64: binary.toString('base64'), confirmed: true })).version, '4.117');
+  } finally {
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});

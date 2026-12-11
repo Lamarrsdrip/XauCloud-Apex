@@ -18,14 +18,13 @@
   "nativeBaselineCommit": "a48fffe",
   "nativeRelease": {
     "product": "Apex V4",
-    "version": "4.117",
-    "buildId": "apex-v4-native-4.117",
+    "version": "4.118",
+    "buildId": "apex-v4-native-4.118",
     "filename": "Apex-V4.ex5",
     "sourceFile": "Apex-V4.mq5",
     "buildScript": "scripts/build-apex-v4-mac.sh",
     "baselineCommit": "a1faba971cd58cd768d5a2a6bb54a0b2f628457b",
-    "sha256": "8457e735fa0c22dcad182a783a48b4c84e9550bc56fa3f3dd4bbf84023672ca6",
-    "legacyPublishedLabel": "4.115"
+    "sha256": "c0b9cf798bcdb2c7ee971c0ab2b92d2d56b9cd52299bab7098558d61cb92a83a"
   },
   "notes": "Astra strategy authority is opt-in per user; absent/unavailable keys preserve native patched v3.8.8 Lifestyle. L1/L2/L3 sizing and native protections are preserved. Historical v3.8.8 remains immutable. Astra superiority and real user-key model checks require independent forward/replay validation. Compile canonical EA with AstraBridge.mqh."
 }

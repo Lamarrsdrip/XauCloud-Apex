@@ -54,6 +54,8 @@ test('fallback download identifies actual published release',()=>{
   const {ctx}=harness();
   const result=ctx.nativeDownload({available:true,version:'4.118',expectedVersion:'4.119',fallback:true});
   assert.match(result,/4.119 pending/);
-  assert.match(result,/Download Apex V4 4.118/);
+  assert.match(result,/Download Apex-V4\.ex5/);
+  assert.match(result,/v4\.118/);
+  assert.doesNotMatch(ctx.nativeDownload({available:true}),/undefined/);
   assert.match(result,/\/api\/session\/bot\/download/);
 });

@@ -490,18 +490,17 @@ function route(){
 
 function renderNav(){
   function item(n,mobile){
-    var selected=STATE.page===n.id||(mobile&&n.id==='campaigns'&&(!nativeV4&&STATE.page==='history'||STATE.page==='learning'))||(mobile&&n.id==='settings'&&STATE.page==='account');
-    var title=mobile?(n.id==='dashboard'?'Home':n.id==='ai'?'AI':n.id==='lab'?'Lab':n.id==='notifications'?'Alerts':n.label):n.label;
+    var selected=STATE.page===n.id||(mobile&&((n.id==='history'&&STATE.page==='learning')||(n.id==='ai'&&STATE.page==='lab')||(n.id==='settings'&&STATE.page==='account')));
+    var title=mobile?(n.id==='dashboard'?'Home':n.id==='ai'?'AI':n.label):n.label;
     return '<button class="navitem'+(selected?' active':'')+'" data-nav="'+n.id+'" '+(selected?'aria-current="page"':'')+'><span class="ic">'+navIcon(n.id)+'</span><span>'+title+'</span></button>';
   }
   var sidebar=document.getElementById('sidebar'),bottomnav=document.getElementById('bottomnav');
   var showLab=!STATE.me?.candidate;
   var visibleItem=function(id){if(STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return !['lab','learning'].includes(id);return showLab||id!=='lab';};
   var nativeV4=STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET';
-  bottomnav.style.gridTemplateColumns=showLab||nativeV4?'':'repeat(4,minmax(0,1fr))';
   var groups=nativeV4?[{name:'WORKSPACE',ids:['dashboard','campaigns','ai','history']},{name:'MANAGEMENT',ids:['notifications','settings','account']}]:[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['notifications','settings','account']}];
   sidebar.innerHTML=groups.map(function(g){return '<div class="nav-group"><div class="nav-caption">'+g.name+'</div>'+g.ids.filter(visibleItem).map(function(id){return item(NAV.find(function(n){return n.id===id;}),false);}).join('')+'</div>';}).join('')+'<div class="sidebar-footer"><span>PRIVATE WORKSPACE</span><button class="navitem" id="logout-btn"><span class="ic">&#10162;</span><span>Sign out</span></button></div>';
-  bottomnav.innerHTML=nativeV4?['dashboard','campaigns','ai','history','settings'].map(function(id){return item(NAV.find(function(n){return n.id===id;}),true);}).join(''):['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
+  bottomnav.innerHTML=['dashboard','campaigns','ai','history','settings'].map(function(id){return item(NAV.find(function(n){return n.id===id;}),true);}).join('');
   var notifyButton=document.getElementById('shell-notifications');if(notifyButton){notifyButton.onclick=function(){location.hash='#notifications';};notifyButton.setAttribute('aria-pressed',String(STATE.page==='notifications'));}
   var accountButton=document.getElementById('shell-account');if(accountButton)accountButton.onclick=function(){location.hash='#account';};
   Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function(el){

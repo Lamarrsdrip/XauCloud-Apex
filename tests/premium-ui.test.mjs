@@ -11,12 +11,12 @@ const notifications = await fs.readFile(new URL('../public/notifications-ui.js',
 function browserFunctions(){
   const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'Apex customer app script must be present');
-  const code = script.replace(/\nboot\(\);\s*\}\)\(\);\s*$/, '\nwindow.__test={pageDashboard,pageSettings,pageAccount,pageHistory,pageCampaigns,pageLearning,releaseCard,renderStatusPills,settingsTabs,activateSettingsTab,STATE,NAV};\n})();');
+  const code = script.replace(/\nboot\(\);\s*\}\)\(\);\s*$/, '\nwindow.__test={pageDashboard,pageSettings,pageAccount,pageHistory,pageCampaigns,pageLearning,releaseCard,renderNav,renderStatusPills,settingsTabs,activateSettingsTab,STATE,NAV};\n})();');
   assert.match(code, /window\.__test/, 'Test app must omit live boot and expose render functions');
   const targets = new Map();
   const context={
     window:{addEventListener(){},AstraUI:{card:()=>'<div id="astra-control">Astra controls</div>'}},
-    document:{getElementById(id){if(!targets.has(id))targets.set(id,{innerHTML:'',addEventListener(){}});return targets.get(id);}},
+    document:{getElementById(id){if(!targets.has(id))targets.set(id,{innerHTML:'',style:{},addEventListener(){},setAttribute(){}});return targets.get(id);},querySelectorAll(){return [];}},
     location:{hash:''},console,
     setTimeout(){},clearTimeout(){},setInterval(){},clearInterval(){}
   };
@@ -82,12 +82,19 @@ test('Settings separates common setup from risk controls and optional AI',()=>{
 });
 
 test('mobile navigation retains Account and Settings; Insights remains accessible in History',()=>{
-  const {app}=browserFunctions();
+  const {app,targets:browserNavTargets}=browserFunctions();
   const ids=Array.from(app.NAV,part=>part.id);
   assert.ok(ids.includes('account'));
   assert.ok(ids.includes('settings'));
   assert.ok(app.pageHistory({...sample,history:[]}).includes('history-insights-link'));
-  assert.match(html,/\['dashboard','campaigns','ai','lab','settings'\]\.map/);assert.ok(ids.includes('lab'));assert.match(html,/id="shell-account"/);assert.match(app.pageCampaigns(sample),/href="#history"/);
+  assert.ok(ids.includes('lab'));assert.match(html,/id="shell-account"/);assert.match(app.pageCampaigns(sample),/href="#history"/);
+  for(const account of [sample,{...sample,candidate:{mode:'APEX4_NATIVE_BASKET'}},{...sample,candidate:{mode:'APEX4_DEMO'}}]){
+    app.STATE.me=account;
+    app.renderNav();
+    const nav=browserNavTargets.get("bottomnav").innerHTML;
+    assert.deepEqual(Array.from(nav.matchAll(/data-nav="([^"]+)"/g),match=>match[1]),['dashboard','campaigns','ai','history','settings']);
+    assert.deepEqual(Array.from(nav.matchAll(/<span>([^<]+)<\/span><\/button>/g),match=>match[1]),['Home','Trades','AI','History','Settings']);
+  }
 });
 
 test('status pills do not claim trading is running with disconnected MT5',()=>{
@@ -160,7 +167,7 @@ test('native performance shows verified receipt totals, exact currency, seven bi
 });
 
 test('native Apex keeps AI centered between Trades and History with notification access intact',()=>{
- assert.match(html,/nativeV4\?\['dashboard','campaigns','ai','history','settings'\]\.map/);
+ assert.match(html,/bottomnav.innerHTML=\['dashboard','campaigns','ai','history','settings'\]\.map/);
  assert.match(html,/id="shell-notifications"/);
  assert.match(html,/location.hash='#notifications'/);
 });

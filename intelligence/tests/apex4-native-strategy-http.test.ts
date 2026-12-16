@@ -78,12 +78,14 @@ test('native strategy is license scoped, persisted and acknowledged by terminal 
  const publish=(version:string)=>fetch(releaseRoute,{method:'POST',headers:admin,
   body:JSON.stringify({version,fileBase64:artifact.toString('base64'),confirmed:true})});
  assert.equal((await publish('3.10.0')).status,400);
- assert.equal((await publish(pending.version)).status,200);
+ // Fabricated fixtures must not replace the manifest-pinned production EX5.
+ const rejected=await publish(pending.version);
+ assert.equal(rejected.status,400);
+ assert.equal((await rejected.json()).error,'compiled_release_is_not_approved_build');
  assert.equal((await fetch(base+'/api/session/bot/download')).status,401);
  const download=await fetch(base+'/api/session/bot/download',{headers:{cookie}});
- assert.equal(download.status,200);
- assert.equal(download.headers.get('content-disposition'),'attachment; filename="Apex-V4.ex5"');
- assert.deepEqual(Buffer.from(await download.arrayBuffer()),artifact);
+ assert.equal(download.status,404);
+ assert.equal((await download.json()).error,'compiled_release_not_published');
 });
 
 test('native control validates the license and updates terminal status independently of Outlook',async t=>{

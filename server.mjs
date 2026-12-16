@@ -1436,7 +1436,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-deals'){
       if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
       const b=await body(req,65536);
-      if(!b||!Array.isArray(b.deals)||b.deals.length<1||b.deals.length>50)return json(res,400,{error:'INVALID_RECEIPT_BATCH'});
+      if(!b||!Array.isArray(b.deals)||b.deals.length<1||b.deals.length>20)return json(res,400,{error:'INVALID_RECEIPT_BATCH'});
       const key=normalizeLicense(b.license),account=String(b.account||'');
       const scope=nativeReportScope(b);
       if(!scope)return json(res,400,{error:'INVALID_NATIVE_SCOPE'});
@@ -1448,8 +1448,9 @@ const server=http.createServer(async(req,res)=>{
             owner.reportScope?.symbol===scope.symbol&&owner.reportScope.magic===scope.magic))
           return json(res,403,{error:'NOT_BOUND'});
         try{
-          const ack=await NATIVE_DEALS.record({license:key,account,brokerServer:owner.brokerServer,...scope},b.deals);
-          if(ack.status!=='PERSISTED'||!Array.isArray(ack.receipts)||ack.receipts.length!==b.deals.length)
+          const ack=await NATIVE_DEALS.record({license:key,account,brokerServer:owner.brokerServer,environment:owner.accountEnvironment,...scope},b.deals);
+          const unique=new Set(b.deals.map(deal=>deal.dealId));
+          if(ack.status!=='PERSISTED'||!Array.isArray(ack.receipts)||ack.receipts.length!==unique.size||ack.receipts.some(row=>!unique.has(row.dealId)))
             return json(res,503,{ok:false,error:'NATIVE_DEALS_NOT_PERSISTED'});
           res.setHeader('X-Apex-Deal-Ack',ack.receipts.map(receipt=>receipt.dealId).join(','));
           return json(res,200,{ok:true,...ack});
@@ -1489,10 +1490,20 @@ const server=http.createServer(async(req,res)=>{
         const granted=nativeTerminalGrant({licenses:all,key:v.key,current,echo,account,allowAcquire:controlOnly,now:snapshot.observedAt});
         if(!granted.allowed){denial=granted.reason;return false;}
         let ownerUpdated=granted.owner&&granted.owner!==current.nativeOwner;
-        if(ownerUpdated)current.nativeOwner={...granted.owner,...(current.nativeOwner?.instanceId===echo?.instanceId?{reportScope:current.nativeOwner.reportScope}:{})};
+        if(ownerUpdated)current.nativeOwner={...granted.owner,
+          ...(current.nativeOwner?.instanceId===echo?.instanceId?{reportScope:current.nativeOwner.reportScope}:{}),
+          ...(current.nativeOwner?.brokerServer===echo?.brokerServer?{accountEnvironment:current.nativeOwner.accountEnvironment}:{})};
         if(echo&&controlOnly){
           const scope=nativeReportScope(b);
           if(scope&&!current.nativeOwner.reportScope){current.nativeOwner={...current.nativeOwner,reportScope:scope};ownerUpdated=true;}
+          // Capture account mode from the accepted, bound terminal snapshot,
+          // never from a deal POST. A conflicting mode cannot relabel prior trades.
+          const environment = snapshot.environment==='REAL'?'LIVE':snapshot.environment;
+          const pinned = current.nativeOwner.accountEnvironment;
+          if(pinned&&pinned!==environment){denial="NATIVE_REPORT_ENVIRONMENT_MISMATCH";return false;}
+          if(!pinned&&['LIVE','DEMO'].includes(environment)){
+            current.nativeOwner={...current.nativeOwner,accountEnvironment:environment};ownerUpdated=true;
+          }
           // A chart changing symbol/magic must not inherit the old scope or its
           // control grant. Existing broker-level protection remains in place.
           if(current.nativeOwner.reportScope&&(!scope||scope.symbol!==current.nativeOwner.reportScope.symbol||scope.magic!==current.nativeOwner.reportScope.magic)){
@@ -1725,6 +1736,19 @@ const server=http.createServer(async(req,res)=>{
       return res.end(data);
     }
 
+    // Deal history is private and account-scoped. This reads the same durable
+    // intake/bridge receipts, not inferred orders or legacy campaign rows.
+    if(req.method==='GET'&&u.pathname==='/api/session/native-deals'){
+      if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
+      const session=await notificationSession(req,res);if(!session)return;
+      const lic=(await readLicenses())[session.lic], owner=lic?.nativeOwner;
+      if(licenseStatusFor(lic)!=='ACTIVE')return json(res,403,{error:'license_not_active'});
+      if(!lic.account||!owner?.reportScope)return json(res,200,{status:'WAITING_FOR_TERMINAL',deals:[]});
+      const deals=await NATIVE_DEALS.recent({license:session.lic,account:String(lic.account),
+        brokerServer:owner.brokerServer,...owner.reportScope},{limit:50});
+      return json(res,200,{status:'AVAILABLE',deals});
+    }
+
     if(req.method==='POST'&&u.pathname==='/api/session/native-strategy'){
       if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
       const session=await notificationSession(req,res);if(!session)return;
@@ -1734,7 +1758,10 @@ const server=http.createServer(async(req,res)=>{
       const revision=await withLock('lic:'+session.lic,async()=>{
         const lic=(await readLicenses())[session.lic];
         if(licenseStatusFor(lic)!=='ACTIVE')return null;
-        const commandRevision=Number(lic.commandRevision||0)+1;
+        const currentRevision=Number(lic.commandRevision||0);
+        if(b.expectedRevision!==undefined&&b.expectedRevision!==currentRevision)
+          throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{currentRevision}});
+        const commandRevision=currentRevision+1;
         await writeLicenseEntry(session.lic,{...lic,nativeStrategy:b.strategy,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
       });
       return revision!==null?json(res,200,{ok:true,strategy:b.strategy,commandRevision:revision}):json(res,403,{error:'license_not_active'});
@@ -1749,7 +1776,10 @@ const server=http.createServer(async(req,res)=>{
       const revision=await withLock('lic:'+session.lic,async()=>{
         const lic=(await readLicenses())[session.lic];
         if(licenseStatusFor(lic)!=='ACTIVE')return null;
-        const commandRevision=Number(lic.commandRevision||0)+1;
+        const currentRevision=Number(lic.commandRevision||0);
+        if(b.expectedRevision!==undefined&&b.expectedRevision!==currentRevision)
+          throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{currentRevision}});
+        const commandRevision=currentRevision+1;
         await writeLicenseEntry(session.lic,{...lic,nativeStopLoss:b.stopLoss,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
       });
       return revision!==null?json(res,200,{ok:true,stopLoss:b.stopLoss,commandRevision:revision}):json(res,403,{error:'license_not_active'});

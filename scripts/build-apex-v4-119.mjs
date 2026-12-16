@@ -434,6 +434,31 @@ export function applyApexV4119(files) {
   engine = section(engine, 'bool ApexRefreshH1Condition()\n{', 'string ApexMarketConditionBlock()', h1);
   engine = engine.replaceAll('if(!ApexRefreshH1Condition())return "OWNER_H1_CONDITION_UNAVAILABLE";',
     'if(!ApexRefreshH1Condition())return apexH1ReadIssue;');
+  // Count the actual synchronized bars in the requested interval. Do not
+  // insist on 420 bars: already-known broker session gaps can be legitimate.
+  engine = once(engine, '   MqlRates r[];\n   int n=CopyRates(_Symbol,PERIOD_M1,start,stop,r);\n   if(n<=0)return false;\n   asiaHigh=r[0].high;asiaLow=r[0].low;',
+    String.raw`   if(!(bool)SeriesInfoInteger(_Symbol,PERIOD_M1,SERIES_SYNCHRONIZED))return false;
+   const datetime current=iTime(_Symbol,PERIOD_M1,0);
+   const int before=iBarShift(_Symbol,PERIOD_M1,start-1,false);
+   const int after=iBarShift(_Symbol,PERIOD_M1,stop,false);
+   if(current<=0||before<=after||after<1)return false;
+   const datetime firstBar=iTime(_Symbol,PERIOD_M1,before-1);
+   const datetime lastBar=iTime(_Symbol,PERIOD_M1,after);
+   if(firstBar<start||lastBar>stop||firstBar>lastBar)return false;
+   MqlRates r[];
+   ArraySetAsSeries(r,false);
+   const int n=CopyRates(_Symbol,PERIOD_M1,start,stop,r);
+   if(n<=0||n!=before-after||r[0].time!=firstBar||r[n-1].time!=lastBar||
+      current!=iTime(_Symbol,PERIOD_M1,0)||!(bool)SeriesInfoInteger(_Symbol,PERIOD_M1,SERIES_SYNCHRONIZED))return false;
+   asiaHigh=r[0].high;asiaLow=r[0].low;`);
+  engine = once(engine,
+    '   if(ApexAsiaRange(utcNow,brokerOffsetSec,asiaHigh,asiaLow)&&bid>=asiaLow&&bid<=asiaHigh)\n      return StringFormat("BLOCK_INSIDE_ASIA_RANGE bid=%.3f asia=%.3f-%.3f",bid,asiaLow,asiaHigh);',
+    String.raw`   if(utcNow%86400>=7*3600)
+   {
+      if(!ApexAsiaRange(utcNow,brokerOffsetSec,asiaHigh,asiaLow))return "WAITING_ASIA_HISTORY";
+      if(bid>=asiaLow&&bid<=asiaHigh)
+         return StringFormat("BLOCK_INSIDE_ASIA_RANGE bid=%.3f asia=%.3f-%.3f",bid,asiaLow,asiaHigh);
+   }`);
   engine = once(engine, 'void ApexBasketConsiderNative()\n{', candidateGate + 'void ApexBasketConsiderNative()\n{');
   engine = section(engine, ' apexBuyScore=buy.score;apexSellScore=sell.score;', 'double entry=chosen.side>0?q.ask:q.bid;', rank);
   return {...files,'Apex-V4.mq5':Buffer.from(source),'Apex-V4-Engine.mqh':Buffer.from(engine)};

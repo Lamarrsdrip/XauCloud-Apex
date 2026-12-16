@@ -182,8 +182,9 @@ bool ApexDealUtc(const long brokerMs,long &utcMs)
 }
 
 bool ApexDealPositionResult(const ulong position,const ulong ticket,const long eventTime,const long magic,
-                           const bool closed,bool &buy,double &remaining,bool &hasRemaining,string &certificate)
+                           const bool closed,bool &buy,double &remaining,bool &hasRemaining,string &certificate,bool &initialOpening)
 {
+   initialOpening=false;
    certificate="";
    hasRemaining=false;
    remaining=0;
@@ -192,18 +193,30 @@ bool ApexDealPositionResult(const ulong position,const ulong ticket,const long e
    ulong first=0;
    long firstTime=LONG_MAX;
    bool sawTarget=false,goodVolume=true,fullHistory=true;
+   bool readableOpeningHistory=true,ambiguousOpeningTime=false;
    ulong ids[128];
    long times[128];
    int count=0;
    for(int i=0;i<total;i++)
    {
       const ulong id=HistoryDealGetTicket(i);
-      if(id==0){fullHistory=false;continue;}
-      const ENUM_DEAL_TYPE type=(ENUM_DEAL_TYPE)HistoryDealGetInteger(id,DEAL_TYPE);
+      if(id==0){fullHistory=false;readableOpeningHistory=false;continue;}
+      long dealType=0;
+      if(!HistoryDealGetInteger(id,DEAL_TYPE,dealType)){readableOpeningHistory=false;fullHistory=false;continue;}
+      const ENUM_DEAL_TYPE type=(ENUM_DEAL_TYPE)dealType;
       if(type!=DEAL_TYPE_BUY&&type!=DEAL_TYPE_SELL)continue;
       const long msc=HistoryDealGetInteger(id,DEAL_TIME_MSC);
+      string dealSymbol;
+      const bool matchingSymbol=HistoryDealGetString(id,DEAL_SYMBOL,dealSymbol)&&dealSymbol==_Symbol;
+      if(!matchingSymbol||msc<=0)readableOpeningHistory=false;
+      if(!closed&&id!=ticket&&msc==eventTime)
+      {
+         long sameTimeOrder=0;
+         if(!HistoryDealGetInteger(id,DEAL_ORDER,sameTimeOrder)||(ulong)sameTimeOrder==position)
+            ambiguousOpeningTime=true;
+      }
       if(msc<=0||msc>eventTime||(msc==eventTime&&id>ticket)||
-         HistoryDealGetString(id,DEAL_SYMBOL)!=_Symbol){fullHistory=false;continue;}
+         !matchingSymbol){fullHistory=false;continue;}
       if(closed&&count<128)
       {
          int slot=count++;
@@ -231,6 +244,13 @@ bool ApexDealPositionResult(const ulong position,const ulong ticket,const long e
    if(!sawTarget||first==0||HistoryDealGetInteger(first,DEAL_ENTRY)!=DEAL_ENTRY_IN||
       HistoryDealGetInteger(first,DEAL_MAGIC)!=magic)return false;
    buy=HistoryDealGetInteger(first,DEAL_TYPE)==DEAL_TYPE_BUY;
+   // MQL5 stable POSITION_IDENTIFIER (here DEAL_POSITION_ID) corresponds to
+   // the initiating order ticket, not the possibly replaced POSITION_TICKET.
+   // Multiple fills can share the original order: require earliest owned IN.
+   long openingOrder=0;
+   if(!closed&&first==ticket&&readableOpeningHistory&&!ambiguousOpeningTime&&
+      HistoryDealGetInteger(ticket,DEAL_ORDER,openingOrder)&&(ulong)openingOrder==position)
+      initialOpening=true;
    if(closed&&goodVolume&&remaining>=-1e-7)
    {
       remaining=NormalizeDouble(MathMax(0.0,remaining),8);
@@ -269,7 +289,8 @@ bool ApexDealStoreOne(const ulong ticket,const long magic)
    bool buy=type==DEAL_TYPE_BUY,hasRemaining=false;
    double remaining=0;
    string certificate;
-   if(!ApexDealPositionResult(position,ticket,brokerMs,magic,closed,buy,remaining,hasRemaining,certificate))return true;
+   bool initialOpening=false;
+   if(!ApexDealPositionResult(position,ticket,brokerMs,magic,closed,buy,remaining,hasRemaining,certificate,initialOpening))return true;
    const string id=StringFormat("%I64u",ticket);
    string json="{\"dealId\":"+ApexDealQuote(id)+",\"positionId\":"+ApexDealQuote(StringFormat("%I64u",position));
    json+=",\"symbol\":"+ApexDealQuote(symbol)+",\"magic\":"+ApexDealQuote(IntegerToString(magic));
@@ -287,6 +308,11 @@ bool ApexDealStoreOne(const ulong ticket,const long magic)
    }
    if(validCurrency)json+=",\"accountCurrency\":"+ApexDealQuote(currency);
    if(certificate!="")json+=",\"positionDealIds\":"+certificate;
+   if(initialOpening)
+   {
+      json+=",\"initialPositionDealId\":"+ApexDealQuote(id);
+      json+=",\"initialPositionOrderId\":"+ApexDealQuote(StringFormat("%I64u",position));
+   }
    json+="}";
    if(!ApexDealAppend("D|"+id+"|"+json))return false;
    ApexDealRemember(ticket,json);

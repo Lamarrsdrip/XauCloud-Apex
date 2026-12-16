@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+
+test('isolated Apex server handles controls, terminal receipt and durable broker deals',async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'apex-native-http-'));
+  process.env.NODE_ENV='test';
+  process.env.DATA_DIR=dir;
+  process.env.APEX4_NATIVE_BASKET='1';
+  delete process.env.APEX_BRIDGE_SECRET;
+  const license='TEST-APEX-NATIVE-001';
+  await fs.writeFile(path.join(dir,'licenses.json'),JSON.stringify({[license]:{status:'ACTIVE',account:'21'}}));
+  const {server}=await import('../server.mjs');
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const origin='http://127.0.0.1:'+server.address().port;
+  const post=(route,body,cookie)=>fetch(origin+route,{method:'POST',headers:{'content-type':'application/json',...(cookie?{cookie}:{})},body:JSON.stringify(body)});
+  const terminal={license,account:'21',environment:'DEMO',strategy:'BOTH',terminalArmed:false,basketActive:false,side:0,positions:0,orders:0,anchor:0,target:0,stopLossControl:true,stopLossMode:'SL100',localExecutionAllowed:true,controlRevisionSupport:true,controlRevision:0,terminalInstanceId:'candidate-test-instance-21',brokerServer:'Test Broker',symbol:'XAUUSD',magic:'90260890'};
+  try{
+    let r=await post('/api/auth/login',{license});assert.equal(r.status,200);
+    const cookie=r.headers.get('set-cookie').split(';')[0];
+    r=await post('/api/apex/v4/native-outlook?control=1',terminal);assert.equal(r.status,200);assert.match(await r.text(),/^NONE\|NOT_ARMED\|BOTH\|SL100\|REV:0$/);
+    r=await post('/api/session/config',{armed:true,expectedRevision:0},cookie);assert.equal(r.status,200);assert.equal((await r.json()).desiredRevision,1);
+    r=await post('/api/apex/v4/native-outlook?control=1',terminal);assert.match(await r.text(),/^NONE\|ARMED_NO_PLAN\|BOTH\|SL100\|REV:1$/);
+    r=await post('/api/apex/v4/native-outlook?control=1',{...terminal,terminalArmed:true,controlRevision:1});
+    assert.equal(r.status,200);await r.text();
+    r=await fetch(origin+'/api/auth/me',{headers:{cookie}});
+    const me=await r.json();assert.deepEqual(me.control.receipt,{supported:true,appliedRevision:1,inSync:true});
+    const balances={profit:0,commission:0,swap:0,fee:0};
+    const deal={dealId:'1001',positionId:'1001',symbol:'XAUUSD',magic:'90260890',entry:'OPEN',side:'BUY',price:3500,volume:0.1,occurredAtMs:Date.now(),...balances};
+    r=await post('/api/apex/v4/native-deals',{...terminal,deals:[deal]});assert.equal(r.status,200);assert.equal(r.headers.get('x-apex-deal-ack'),'1001');assert.equal((await r.json()).status,'PERSISTED');
+    r=await post('/api/apex/v4/native-deals',{...terminal,deals:[deal]});assert.equal(r.status,200);assert.equal(r.headers.get('x-apex-deal-ack'),'1001');
+    r=await post('/api/session/native-strategy',{strategy:'PULLBACK'},cookie);assert.equal((await r.json()).commandRevision,2);
+    r=await fetch(origin+'/api/auth/me',{headers:{cookie}});assert.equal((await r.json()).control.receipt.inSync,false);
+    r=await post('/api/session/config',{armed:false,expectedRevision:2},cookie);assert.equal((await r.json()).desiredRevision,3);
+    r=await post('/api/apex/v4/native-outlook?control=1',terminal);assert.match(await r.text(),/^NONE\|NOT_ARMED\|PULLBACK\|SL100\|REV:3$/);
+  }finally{
+    await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});

@@ -89,6 +89,14 @@ function normalizeReceipt(scope, raw, now, attestedEnvironment) {
       throw fail('INVALID_DEAL_POSITION_CERTIFICATE');
     receipt.positionDealIds = normalized;
   }
+  if (raw.initialPositionDealId !== undefined || raw.initialPositionOrderId !== undefined) {
+    const initialPositionDealId = positiveId(raw.initialPositionDealId, 'INITIAL_TICKET');
+    const initialPositionOrderId = positiveId(raw.initialPositionOrderId, 'INITIAL_ORDER');
+    if (receipt.entry !== 'OPEN' || initialPositionDealId !== dealId || initialPositionOrderId !== positionId)
+      throw fail('INVALID_DEAL_INITIAL_POSITION_PROOF');
+    receipt.initialPositionDealId = initialPositionDealId;
+    receipt.initialPositionOrderId = initialPositionOrderId;
+  }
   if (knownEnvironment(attestedEnvironment)) receipt.environment=attestedEnvironment;
   return receipt;
 }

@@ -519,7 +519,9 @@ function renderStatusPills(){
   var requested=desired.armed===true;
   var mt5Label=connected?'MT5 connected':mt5==='STALE'?'Connection delayed':'MT5 offline';
   var actionLabel=!connected?'Waiting for MT5':applied.inSync!==true?'Applying changes':requested?'Trading enabled':'Trading paused';
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET'){wrap.innerHTML=pill(mt5Label,connected?'green':'gray');return;}
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET'){
+    wrap.innerHTML=connected&&!me.candidate.fresh?pill('MT5 data delayed','amber'):pill(mt5Label,connected?'green':'gray');return;
+  }
   wrap.innerHTML=pill(mt5Label,connected?'green':mt5==='STALE'?'amber':'gray')+
     pill(actionLabel,!connected?'gray':applied.inSync!==true?'amber':requested?'green':'gray');
 }
@@ -575,7 +577,7 @@ function deskMetric(label,value,tone,sub){
   return '<div class="desk-metric"><span>'+esc(label)+'</span><strong class="'+(tone||'')+'">'+esc(value)+'</strong>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>';
 }
 
-function nativeMoney(x,currency){return fmtMoney(x,currency||'USD');}
+function nativeMoney(x,currency){return currency?fmtMoney(x,currency):'—';}
 function nativePrice(x){return Number.isFinite(x)?x.toFixed(2):'—';}
 function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div></header>';}
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
@@ -665,7 +667,7 @@ function apexRecordedMoney(value,currency){
 }
 function nativePerformanceCard(perf){
  var p=perf||{},ok=p.status==='RECORDED',currency=p.currency;
- var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':'Performance data unavailable.';
+ var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':p.status==='WAITING_FOR_REPORT_SCOPE'?'Waiting for Apex to verify deal reporting for this account.':'Performance data unavailable.';
  function metric(label,w){var recorded=ok&&w?.deals>0,v=recorded?w.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(recorded?(w.deals+' recorded deals · '+w.closes+' exits'):ok?'No deals recorded · coverage unverified':'Awaiting data')+'</small></div>';}
  var chart='';
  if(ok&&Array.isArray(p.daily)&&p.daily.length===7){

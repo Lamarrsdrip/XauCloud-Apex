@@ -1238,7 +1238,12 @@ async function buildMe(key){
   const release=await RELEASE_STORE.status();
   const nativePreview=APEX4_NATIVE_PREVIEW;
   const native=lic?.nativeBasket;
-  const nativeFresh=!!native&&Date.now()-native.observedAt<=8000&&Date.now()>=native.observedAt;
+  const age=Date.now()-native?.observedAt;
+  const nativeObserved=status==='ACTIVE'&&Boolean(lic?.account)&&String(lic.lastAccount||'')===String(lic.account)&&Number.isFinite(age)&&age>=0;
+  // UI reachability tolerates write coalescing and network jitter. Control
+  // receipts and execution evidence still use the original strict 8s limit.
+  const nativeFresh=nativeObserved&&age<=8000;
+  const nativeLink=nativeObserved&&age<180_000?(age<=30_000?'CONNECTED':'STALE'):'DISCONNECTED';
   const outlookKnowledge=nativePreview?{source:'XAUCLOUD_PUBLIC_OUTLOOK',...(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null})}:null;
   const nativeMode=nativePreview?nativeStrategy(lic?.nativeStrategy):null;
   const marketAnalysis=nativePreview?explainNativeMarket({basket:native||null,fresh:nativeFresh,strategy:nativeMode,outlook:outlookKnowledge,armed:cfg.armed===true,blockedReason:nativeControlState(nativeFresh?native:null,cfg.armed===true,nativeMode).blockedReason}):null;
@@ -1260,14 +1265,15 @@ async function buildMe(key){
       bridge:{configured:bridgeConfigured(),ok:false,reason:'LICENSE_'+status,sync:bridgeSyncState}};
 
   if(nativePreview){
-    const at=nativeFresh?new Date(native.observedAt).toISOString():null;
+    const at=nativeObserved?new Date(native.observedAt).toISOString():null;
     const owner=lic?.nativeOwner;
-    const performance=lic?.account&&owner?.reportScope?await NATIVE_DEALS.performance({license:key,account:String(lic.account),brokerServer:owner.brokerServer,...owner.reportScope}).catch(()=>({status:'UNAVAILABLE'})):{status:'WAITING_FOR_TERMINAL'};
-    return {license:base,release,candidate,performance,dataAvailable:nativeFresh,waitingForFirstContact:!native,
-      armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
-      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at},
+    const performance=lic?.account&&owner?.reportScope?await NATIVE_DEALS.performance({license:key,account:String(lic.account),brokerServer:owner.brokerServer,...owner.reportScope}).catch(()=>({status:'UNAVAILABLE'})):{status:lic?.account?'WAITING_FOR_REPORT_SCOPE':'WAITING_FOR_TERMINAL'};
+    return {license:base,release,candidate,performance,dataAvailable:nativeObserved,waitingForFirstContact:!nativeObserved,
+      armed:cfg.armed,mt5:{status:nativeLink,lastSeen:at},
+      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:nativeFresh?at:null},
         receipt:nativeControlReceipt(nativeFresh?native:null,Number(lic.commandRevision||0),cfg,candidate.strategy,candidate.stopLoss,candidate.virtualLeverage)},
-      account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
+      account:{account:lic.account||null,observationStatus:nativeFresh?'LIVE':nativeObserved?'LAST_REPORTED':'UNAVAILABLE',
+        currency:nativeObserved?native.currency??null:null,leverage:nativeObserved?native.leverage??null:null,balance:nativeObserved?native.balance:null,broker:nativeObserved?native.broker:null,equity:nativeObserved?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
       astra:await ASTRA.status(key).catch(()=>({status:'AI_ERROR',hasKey:false})),
@@ -1751,7 +1757,7 @@ const server=http.createServer(async(req,res)=>{
       const session=await notificationSession(req,res);if(!session)return;
       const lic=(await readLicenses())[session.lic], owner=lic?.nativeOwner;
       if(licenseStatusFor(lic)!=='ACTIVE')return json(res,403,{error:'license_not_active'});
-      if(!lic.account||!owner?.reportScope)return json(res,200,{status:'WAITING_FOR_TERMINAL',deals:[]});
+      if(!lic.account||!owner?.reportScope)return json(res,200,{status:lic.account?'WAITING_FOR_REPORT_SCOPE':'WAITING_FOR_TERMINAL',deals:[]});
       const deals=await NATIVE_DEALS.recent({license:session.lic,account:String(lic.account),
         brokerServer:owner.brokerServer,...owner.reportScope},{limit:50});
       return json(res,200,{status:'AVAILABLE',deals});

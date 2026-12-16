@@ -182,23 +182,41 @@ bool ApexDealUtc(const long brokerMs,long &utcMs)
 }
 
 bool ApexDealPositionResult(const ulong position,const ulong ticket,const long eventTime,const long magic,
-                           const bool closed,bool &buy,double &remaining,bool &hasRemaining)
+                           const bool closed,bool &buy,double &remaining,bool &hasRemaining,string &certificate)
 {
+   certificate="";
    hasRemaining=false;
    remaining=0;
    if(position==0||!HistorySelectByPosition(position))return false;
    const int total=HistoryDealsTotal();
    ulong first=0;
    long firstTime=LONG_MAX;
-   bool sawTarget=false,goodVolume=true;
+   bool sawTarget=false,goodVolume=true,fullHistory=true;
+   ulong ids[128];
+   long times[128];
+   int count=0;
    for(int i=0;i<total;i++)
    {
       const ulong id=HistoryDealGetTicket(i);
-      if(id==0||HistoryDealGetString(id,DEAL_SYMBOL)!=_Symbol)continue;
+      if(id==0){fullHistory=false;continue;}
       const ENUM_DEAL_TYPE type=(ENUM_DEAL_TYPE)HistoryDealGetInteger(id,DEAL_TYPE);
       if(type!=DEAL_TYPE_BUY&&type!=DEAL_TYPE_SELL)continue;
       const long msc=HistoryDealGetInteger(id,DEAL_TIME_MSC);
-      if(msc<=0||msc>eventTime||(msc==eventTime&&id>ticket))continue;
+      if(msc<=0||msc>eventTime||(msc==eventTime&&id>ticket)||
+         HistoryDealGetString(id,DEAL_SYMBOL)!=_Symbol){fullHistory=false;continue;}
+      if(closed&&count<128)
+      {
+         int slot=count++;
+         while(slot>0&&(times[slot-1]>msc||(times[slot-1]==msc&&ids[slot-1]>id)))
+         {
+            times[slot]=times[slot-1];
+            ids[slot]=ids[slot-1];
+            slot--;
+         }
+         times[slot]=msc;
+         ids[slot]=id;
+      }
+      else if(closed)fullHistory=false;
       if(msc<firstTime||(msc==firstTime&&(first==0||id<first))){first=id;firstTime=msc;}
       if(id==ticket)sawTarget=true;
       const ENUM_DEAL_ENTRY entry=(ENUM_DEAL_ENTRY)HistoryDealGetInteger(id,DEAL_ENTRY);
@@ -217,6 +235,13 @@ bool ApexDealPositionResult(const ulong position,const ulong ticket,const long e
    {
       remaining=NormalizeDouble(MathMax(0.0,remaining),8);
       hasRemaining=true;
+      if(remaining==0.0&&fullHistory&&count>=2&&ids[count-1]==ticket)
+      {
+         certificate="[";
+         for(int j=0;j<count;j++)
+            certificate+=(j==0?"":",")+ApexDealQuote(StringFormat("%I64u",ids[j]));
+         certificate+="]";
+      }
    }
    return true;
 }
@@ -243,7 +268,8 @@ bool ApexDealStoreOne(const ulong ticket,const long magic)
       !MathIsValidNumber(profit)||!MathIsValidNumber(commission)||!MathIsValidNumber(swap)||!MathIsValidNumber(fee))return true;
    bool buy=type==DEAL_TYPE_BUY,hasRemaining=false;
    double remaining=0;
-   if(!ApexDealPositionResult(position,ticket,brokerMs,magic,closed,buy,remaining,hasRemaining))return true;
+   string certificate;
+   if(!ApexDealPositionResult(position,ticket,brokerMs,magic,closed,buy,remaining,hasRemaining,certificate))return true;
    const string id=StringFormat("%I64u",ticket);
    string json="{\"dealId\":"+ApexDealQuote(id)+",\"positionId\":"+ApexDealQuote(StringFormat("%I64u",position));
    json+=",\"symbol\":"+ApexDealQuote(symbol)+",\"magic\":"+ApexDealQuote(IntegerToString(magic));
@@ -251,6 +277,16 @@ bool ApexDealStoreOne(const ulong ticket,const long magic)
    json+=",\"occurredAtMs\":"+IntegerToString(utcMs)+",\"price\":"+DoubleToString(price,8)+",\"volume\":"+DoubleToString(volume,8);
    json+=",\"profit\":"+DoubleToString(profit,8)+",\"commission\":"+DoubleToString(commission,8)+",\"swap\":"+DoubleToString(swap,8)+",\"fee\":"+DoubleToString(fee,8);
    if(hasRemaining)json+=",\"remainingPositionVolume\":"+DoubleToString(remaining,8);
+   string currency=AccountInfoString(ACCOUNT_CURRENCY);
+   StringToUpper(currency);
+   bool validCurrency=StringLen(currency)>=3&&StringLen(currency)<=12;
+   for(int k=0;k<StringLen(currency)&&validCurrency;k++)
+   {
+      const ushort c=StringGetCharacter(currency,k);
+      if(!((c>=65&&c<=90)||(c>=48&&c<=57)))validCurrency=false;
+   }
+   if(validCurrency)json+=",\"accountCurrency\":"+ApexDealQuote(currency);
+   if(certificate!="")json+=",\"positionDealIds\":"+certificate;
    json+="}";
    if(!ApexDealAppend("D|"+id+"|"+json))return false;
    ApexDealRemember(ticket,json);

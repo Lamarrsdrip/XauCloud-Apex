@@ -108,7 +108,7 @@ test('pinned candidate integrates broker reconciliation, filters, control and re
     assert.match(manage,/PositionOpen\(_Symbol,type,volume,price,sl,0\.0,sendComment\)/);
     assert.match(e,/HistorySelectByPosition\(pos\)/);
     assert.ok(manage.indexOf('if(apexSendIntentAt<=0||StringLen(apexSendTag)!=12||!ApexBasketSave())')<manage.indexOf('PositionOpen('));
-    assert.ok(manage.indexOf('ApexBasketClose();return;')<manage.indexOf('||apexBasketUncertain||apexRecoveryExitOnly'));
+    assert.ok(manage.indexOf('ApexBasketClose();return;')<manage.indexOf('||apexBasketUncertain||apexSendIntentAt>0||apexRecoveryExitOnly'));
     assert.match(outlook,/ApexBasketStart\(side,anchor,"CANONICAL_STRONG_OUTLOOK:"\+parts\[1\],0,at\)/);
     assert.doesNotMatch(outlook,/apexLastOutlookAt\s*=|ApexConfirmPendingOutlook/);
     const reconcile=e.slice(e.indexOf('void ApexReconcileSendIntent()'),e.indexOf('void ApexBasketManage('));

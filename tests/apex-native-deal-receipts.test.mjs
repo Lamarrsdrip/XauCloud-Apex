@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createNativeDealReceipts } from '../intelligence/apex-native-deal-receipts.mjs';
+import { createNativeDealReceipts, nativeDealLicenseDigest } from '../intelligence/apex-native-deal-receipts.mjs';
 
 const now = Date.UTC(2026, 11, 16, 5);
 const a = {license:'PRIVATE-LICENSE', account:'4294967294', brokerServer:'Gold-Broker 01', symbol:'XAUUSDm', magic:'90260890'};
@@ -43,8 +43,8 @@ test('persists actual broker deal IDs and signed quantities, survives restart wi
   const entries = await fs.readdir(root);
   assert.equal(entries.length,1);
   const files = await fs.readdir(join(root,entries[0]));
-  assert.match(files[0],/\.delivered\.json$/);
-  const persisted = await fs.readFile(join(root,entries[0],files[0]),'utf8');
+  assert.ok(files.some(x=>x.endsWith('.delivered.json')));
+  const persisted = await fs.readFile(join(root,entries[0],files.find(x=>x.endsWith('.delivered.json'))),'utf8');
   assert.ok(!persisted.includes(a.license));
 });
 
@@ -104,4 +104,22 @@ test('a scoped worker never reads another account, broker, licence, or symbol',a
   const original=(await store.record(a,[row()])).receipts[0].eventId;
   assert.notEqual(otherBroker.receipts[0].eventId,original);
   assert.equal((await store.drain(a,durableAccept)).delivered,1);
+});
+
+test('worker drains persisted inactive/rebound scopes via trusted licence digest, bounded across scopes',async t=>{
+  const {create}=await setup(t), store=create();
+  const b={...a,license:'PREVIOUS-LICENSE',account:'4294967295'};
+  await store.record(a,[row()]);
+  await store.record(b,[row({dealId:'9007199254741222'})]);
+  const seen=[];
+  const restarted=create();
+  const find=(locator)=>[a,b].find(x=>nativeDealLicenseDigest(x.license)===locator.licenseDigest)?.license;
+  const publish=async (receipt,meta)=>{seen.push({account:receipt.account,license:meta.license});return durableAccept(receipt);};
+  assert.equal((await restarted.drainAll(()=>null,publish)).unresolved,2);
+  assert.equal(seen.length,0);
+  const one=await restarted.drainAll(find,publish,{limit:1});
+  assert.equal(one.delivered,1);
+  const two=await restarted.drainAll(find,publish,{limit:1});
+  assert.equal(two.delivered,1);
+  assert.deepEqual(seen.sort((x,y)=>x.account.localeCompare(y.account)),[a,b].map(({account,license})=>({account,license})));
 });

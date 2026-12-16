@@ -9,6 +9,8 @@ import { resolvePersistentDataDir, preparePersistentRuntimeData } from './runtim
 import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { createSerialByKey, parseLicenseExpiry, readNativeControlEcho, nativeTerminalGrant, nativeControlReceipt, nativeReportScope } from './native-runtime-reliability.mjs';
+import { createNativeDealReceipts, nativeDealLicenseDigest } from './intelligence/apex-native-deal-receipts.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
 import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
 import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
@@ -124,6 +126,7 @@ const NOTIFICATIONS=createNotificationEngine({dataDir:DATA,origin:APEX_PUBLIC_OR
 const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent,publicOutlook:async()=>APEX4_NATIVE_PREVIEW?(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}):null});
 const NATIVE_RELEASE=APEX4_NATIVE_PREVIEW?MANIFEST.nativeRelease:null;
 const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:NATIVE_RELEASE?.version??MANIFEST.version,nativeRelease:NATIVE_RELEASE});
+const NATIVE_DEALS=createNativeDealReceipts({dataDir:DATA});
 const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.io').trim().replace(/\/+$/,'');
 const APEX_BRIDGE_SECRET=String(process.env.APEX_BRIDGE_SECRET||'');
 // APEX-AUDIT-021: every remote call is deadline-bounded.
@@ -305,17 +308,7 @@ async function ensure(){
 }
 
 // Single-process serialisation of read-modify-write per license (APEX-AUDIT-020).
-const locks=new Map();
-async function withLock(key,fn){
-  const prev=locks.get(key)||Promise.resolve();
-  let release;
-  const next=new Promise(r=>{release=r});
-  const chain=prev.then(()=>next);
-  locks.set(key,chain);
-  await prev;
-  try{return await fn()}
-  finally{release();if(locks.get(key)===chain)locks.delete(key)}
-}
+const withLock=createSerialByKey();
 
 async function body(req,maxBytes=2e6){
   let s='';
@@ -349,16 +342,27 @@ export function licenseStatusFor(lic,now=Date.now()){
   if(lic.status==='DISABLED')return 'LICENSE_DISABLED';
   // APEX-AUDIT-022: expiry is evaluated on EVERY request against server time, so a
   // license that crosses its expiry mid-session is denied without needing a restart.
-  if(lic.expiresAt&&now>Date.parse(lic.expiresAt))return 'LICENSE_EXPIRED';
+  const expiry=parseLicenseExpiry(lic.expiresAt);
+  if(!expiry.ok)return 'LICENSE_INVALID_EXPIRY';
+  if(expiry.time!=null&&now>=expiry.time)return 'LICENSE_EXPIRED';
   return lic.status==='ACTIVE'?'ACTIVE':'LICENSE_DISABLED';
 }
 async function readLicenses(){return readJson(LICENSES,{})}
-async function writeLicenses(x){await atomic(LICENSES,x)}
+async function writeLicenseEntry(key,record){
+  return withLock('disk:licenses',async()=>{
+    const latest=await readLicenses();latest[key]=record;await atomic(LICENSES,latest);
+  });
+}
 async function readLicenseConfigs(){return readJson(LICENSE_CONFIGS,{})}
-async function getLicenseConfig(key){
-  const all=await readLicenseConfigs();
+async function writeLicenseConfigEntry(key,record){
+  return withLock('disk:license-configs',async()=>{
+    const latest=await readLicenseConfigs();latest[key]=record;await atomic(LICENSE_CONFIGS,latest);
+  });
+}
+async function getLicenseConfig(key,row){
+  const embedded=APEX4_NATIVE_PREVIEW?(row??(await readLicenses())[key])?.nativeConfig:null;
   const global=clean(await readJson(CONFIG,DEFAULT));
-  return clean({...global,...(all[key]||{})});
+  return clean({...global,...(embedded??(await readLicenseConfigs())[key]??{})});
 }
 
 //======================= bridge outbox ================================
@@ -368,7 +372,7 @@ async function getLicenseConfig(key){
 let outboxDraining=false;
 async function outboxAppend(entry){
   await fs.mkdir(DATA,{recursive:true});
-  await fs.appendFile(OUTBOX,JSON.stringify({id:crypto.randomUUID(),queuedAt:new Date().toISOString(),attempts:0,...entry})+'\n');
+  await withLock('disk:bridge-outbox',()=>fs.appendFile(OUTBOX,JSON.stringify({id:crypto.randomUUID(),queuedAt:new Date().toISOString(),attempts:0,...entry})+'\n'));
 }
 async function outboxRead(){
   try{
@@ -388,18 +392,22 @@ export async function drainOutbox({max=50}={}){
     const entries=await outboxRead();
     if(!entries.length)return {drained:0,pending:0};
     if(!bridgeConfigured())return {drained:0,pending:entries.length,reason:'BRIDGE_NOT_CONFIGURED'};
-    const keep=[];let drained=0;
-    for(const e of entries){
-      if(drained>=max){keep.push(e);continue}
+    const processed=new Map();let drained=0;
+    for(const e of entries.slice(0,max)){
       try{
         await bridgeRequest(e.route,{method:'POST',payload:e.payload,idempotencyKey:e.id});
-        drained++;
+        processed.set(e.id,null);drained++;
       }catch(err){
-        keep.push({...e,attempts:Number(e.attempts||0)+1,lastError:String(err?.message||err)});
+        processed.set(e.id,{...e,attempts:Number(e.attempts||0)+1,lastError:String(err?.message||err)});
       }
     }
-    await outboxRewrite(keep);
-    return {drained,pending:keep.length};
+    const pending=await withLock('disk:bridge-outbox',async()=>{
+      // Merge completed attempts into the current queue, preserving arrivals
+      // while the network was in flight. Only one process runs this worker.
+      const keep=(await outboxRead()).map(e=>processed.has(e.id)?processed.get(e.id):e).filter(Boolean);
+      await outboxRewrite(keep);return keep.length;
+    });
+    return {drained,pending};
   }finally{outboxDraining=false}
 }
 
@@ -447,11 +455,15 @@ async function syncBridgeLicense(key,lic,{resetAccount=false,queueOnFailure=fals
 async function syncBridgeConfig(key,config,commandRevision=0,{queueOnFailure=false,extra={}}={}){
   if(!bridgeConfigured())return null;
   const leases=await readJson(MANAGER_LEASES,{}).catch(()=>({}));
-  const lease=leases[normalizeLicense(key)]||null;
+  const normalized=normalizeLicense(key);
+  const lease=leases[normalized]||null;
+  const local=APEX4_NATIVE_PREVIEW?(await readLicenses())[normalized]:null;
+  if(local&&Number(local.commandRevision||0)!==Number(commandRevision||0))return null;
+  const nativeChoices=local?{nativeStrategy:nativeStrategy(local.nativeStrategy),nativeStopLoss:nativeStopLoss(local.nativeStopLoss)}:{};
   const payload={
-    license:normalizeLicense(key),
+    license:normalized,
     config:{
-      ...clean(config),
+      ...clean(config),...nativeChoices,
       ...(lease?{
         managerInstanceId:lease.instanceId,
         managerGeneration:lease.generation,
@@ -486,8 +498,12 @@ export function nextManagerLease(current,claim,now=Date.now()){
   return {lease:{instanceId,generation,expiresAt:now+MANAGER_LEASE_MS,account:claim.account||'',symbol:claim.symbol||'',magic:claim.magic||0,lastSeen:now},changed:true,reason:current?'TAKEOVER_AFTER_EXPIRY':'GRANT'};
 }
 
+let managerLeaseReconcileRunning=false;
 async function reconcileManagerLeases(){
   if(!bridgeConfigured())return {checked:0,updated:0,reason:'BRIDGE_NOT_CONFIGURED'};
+  if(managerLeaseReconcileRunning)return {checked:0,updated:0,reason:'RECONCILE_IN_PROGRESS'};
+  managerLeaseReconcileRunning=true;
+  try{
   const licenses=await readLicenses();
   const leases=await readJson(MANAGER_LEASES,{});
   let checked=0,updated=0;
@@ -509,10 +525,12 @@ async function reconcileManagerLeases(){
     if(!nxt.changed)continue;
     leases[key]=nxt.lease;
     updated++;
+    // Persist the assignment before mirror serialization reads it.
+    await atomic(MANAGER_LEASES,leases);
     await syncBridgeConfig(key,await getLicenseConfig(key),Number(lic.commandRevision||0),{queueOnFailure:true}).catch(()=>null);
   }
-  if(updated) await atomic(MANAGER_LEASES,leases);
   return {checked,updated};
+  }finally{managerLeaseReconcileRunning=false;}
 }
 async function readBridgeStatus(key){
   return bridgeRequest('/api/cloud/apex/bridge/status?license='+encodeURIComponent(normalizeLicense(key)));
@@ -543,25 +561,40 @@ async function readBridgeEventsUntilKnown(key,known,{maxPages=20,limit=250}={}){
 async function recoverLicensesFromBridge(){
   if(!bridgeConfigured())return {recovered:0,reason:'BRIDGE_NOT_CONFIGURED'};
   const remote=await readBridgeLicenses();const rows=Array.isArray(remote?.licenses)?remote.licenses:[];
-  const licenses=await readLicenses();const configs=await readLicenseConfigs();let recovered=0;
+  let recovered=0;
   for(const row of rows){
     const key=normalizeLicense(row.license);if(!key)continue;
-    const status=row.active===true?'ACTIVE':'DISABLED';
-    if(!licenses[key]){
-      licenses[key]={status,account:String(row.account||''),customer:String(row.customer||''),expiresAt:row.expiresAt??null,
-        commandRevision:0,createdAt:row.createdAt||new Date().toISOString(),updatedAt:row.updatedAt||new Date().toISOString(),source:'XAUCLOUD_MONGO_RECOVERY'};
-      recovered++;
-    }else{
-      licenses[key].status=status;licenses[key].account=String(row.account||licenses[key].account||'');
-      if(row.expiresAt!==undefined)licenses[key].expiresAt=row.expiresAt;
-    }
     const st=await readBridgeStatusSafe(key);
-    if(st.ok&&st.data?.configExists){
-      const remoteRev=Number(st.data.commandRevision||0),localRev=Number(licenses[key].commandRevision||0);
-      if(remoteRev>=localRev){configs[key]=clean(st.data.config||{});licenses[key].commandRevision=remoteRev;licenses[key].configHash=configHash(configs[key]);}
-    }
+    await withLock('lic:'+key,async()=>{
+      const record=(await readLicenses())[key], status=row.active===true?'ACTIVE':'DISABLED';
+      // The native service owns existing commands. A remote mirror is a recovery
+      // source for missing rows, not authority to re-arm or rebind an existing one.
+      if(APEX4_NATIVE_PREVIEW&&record)return;
+      const lic=record??{status,account:String(row.account||''),customer:String(row.customer||''),expiresAt:row.expiresAt??null,
+        commandRevision:0,createdAt:row.createdAt||new Date().toISOString(),updatedAt:row.updatedAt||new Date().toISOString(),source:'XAUCLOUD_MONGO_RECOVERY'};
+      if(!record)recovered++;
+      if(record){lic.status=status;lic.account=String(row.account||lic.account||'');if(row.expiresAt!==undefined)lic.expiresAt=row.expiresAt;}
+      if(st.ok&&st.data?.configExists){
+        const remoteRev=Number(st.data.commandRevision||0),localRev=Number(lic.commandRevision||0);
+        if(remoteRev>=localRev){
+          const cfg=clean(st.data.config||{});
+          if(APEX4_NATIVE_PREVIEW){
+            lic.nativeConfig=cfg;
+            lic.nativeStrategy=nativeStrategy(st.data.config?.nativeStrategy);
+            lic.nativeStopLoss=nativeStopLoss(st.data.config?.nativeStopLoss);
+          }else await writeLicenseConfigEntry(key,cfg);
+          lic.commandRevision=remoteRev;lic.configHash=configHash(cfg);
+        }
+      }
+      // Restoring an old bridge record must not manufacture an arm grant.
+      if(APEX4_NATIVE_PREVIEW){
+        lic.nativeConfig=clean({...lic.nativeConfig,armed:false});
+        lic.configHash=configHash(lic.nativeConfig);
+        lic.commandRevision=Number(lic.commandRevision||0)+1;
+      }
+      await writeLicenseEntry(key,lic);
+    });
   }
-  if(rows.length){await writeLicenses(licenses);await atomic(LICENSE_CONFIGS,configs);}
   return {recovered,total:rows.length};
 }
 
@@ -592,9 +625,25 @@ async function reconcileNotificationBridgeEvents(){
 //======================= config persistence ===========================
 // APEX-AUDIT-020: optimistic concurrency. A caller that read revision N and tries to
 // write on top of revision N+1 is refused with 409 instead of silently clobbering.
-async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision=null,strict=true}={}){
+async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision=null,strict=true,allowInactive=false}={}){
+  if(APEX4_NATIVE_PREVIEW)return withLock('lic:'+key,async()=>{
+    const lic=(await readLicenses())[key];
+    if(!lic||(!allowInactive&&licenseStatusFor(lic)!=='ACTIVE'))throw Object.assign(new Error('license_not_active'),{httpStatus:403});
+    const currentRevision=Number(lic.commandRevision||0);
+    if(expectedRevision!==null&&expectedRevision!==currentRevision)
+      throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{currentRevision}});
+    if(partial?.accountProfile==='UNLIMITED'&&!licenseAllowsUnlimited(lic))
+      throw Object.assign(new Error('UNLIMITED_NOT_ENTITLED'),{httpStatus:403});
+    const v=validateConfig(partial,await getLicenseConfig(key,lic));
+    if(strict&&!v.ok)throw Object.assign(new Error('invalid_config'),{httpStatus:400,detail:{errors:v.errors}});
+    const next=clean(v.config);
+    if(next.accountProfile==='UNLIMITED'&&!licenseAllowsUnlimited(lic))next.accountProfile='NORMAL';
+    const revision=bumpRevision?currentRevision+1:currentRevision;
+    await writeLicenseEntry(key,{...lic,nativeConfig:next,commandRevision:revision,configHash:configHash(next),
+      pendingCommand:next.armed?'ARM':'DISARM',commandUpdatedAt:new Date().toISOString()});
+    return {config:next,revision,configHash:configHash(next),delivery:{status:'NATIVE_LOCAL_SAVED',localSaved:true}};
+  });
   return withLock('cfg:'+key,async()=>{
-    const all=await readLicenseConfigs();
     const prev=await getLicenseConfig(key);
     const licenses=await readLicenses();
     const lic=licenses[key];
@@ -616,10 +665,7 @@ async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision
       next.accountProfile='NORMAL';
     }
     const revision=bumpRevision?currentRevision+1:currentRevision;
-    all[key]=next;
-
-    // Local commit FIRST, remote delivery afterwards through the durable outbox.
-    await atomic(LICENSE_CONFIGS,all);
+    await writeLicenseConfigEntry(key,next);
     if(bumpRevision){
       await withLock('lic:'+key,async()=>{
         const latest=await readLicenses(),current=latest[key];
@@ -629,10 +675,9 @@ async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision
         current.commandUpdatedAt=new Date().toISOString();
         current.updatedAt=current.commandUpdatedAt;
         current.configHash=configHash(next);
-        await writeLicenses(latest);
+        await writeLicenseEntry(key,current);
       });
     }
-    if(APEX4_NATIVE_PREVIEW)return {config:next,revision,configHash:configHash(next),delivery:{status:'NATIVE_LOCAL_SAVED',localSaved:true}};
     const delivery=await syncBridgeConfig(key,next,revision,{queueOnFailure:true});
     return {config:next,revision,configHash:configHash(next),
       delivery:classifyConfigDelivery(delivery,bridgeConfigured())};
@@ -661,7 +706,10 @@ async function bridgeSelfTest(key,lic){
     localAccount,remoteAccount
   };
 }
+let bridgeReconciling=false;
 export async function syncAllLicensesAtStartup(){
+  if(bridgeReconciling)return bridgeSyncState;
+  bridgeReconciling=true;
   bridgeSyncState.status='RUNNING';bridgeSyncState.startedAt=new Date().toISOString();
   bridgeSyncState.lastAttemptAt=bridgeSyncState.startedAt;bridgeSyncState.error=null;
   try{
@@ -676,26 +724,33 @@ export async function syncAllLicensesAtStartup(){
       console.error(`APEX_LICENSE_RECOVERY_SKIPPED reason=${recovery.reason}`);
     else if(recovery?.recovered)
       console.log(`APEX_LICENSE_RECOVERY_OK recovered=${recovery.recovered} of=${recovery.total}`);
-    const licenses=await readLicenses();
-    for(const [rawKey,lic] of Object.entries(licenses)){
+    const keys=Object.keys(await readLicenses());
+    let ok=0,failed=0;
+    for(const rawKey of keys){
       const key=normalizeLicense(rawKey);
       if(!key)continue;
-      await syncBridgeLicense(key,lic);
-      await syncBridgeConfig(key,await getLicenseConfig(key),Number(lic.commandRevision||0));
-      const check=await bridgeSelfTest(key,lic);
-      if(!check.mirrorExists||!check.activeMatches||!check.accountBindingCompatible||!check.bridgeConfigExists)
-        throw bridgeFailure('XAUCLOUD_BRIDGE_SELF_TEST_FAILED',502,{license:maskLicense(key),check});
-      console.log(`APEX_BRIDGE_SYNC_OK license=${maskLicense(key)} active=${check.localActive} accountBound=${Boolean(check.remoteAccount)} config=true`);
+      const lic=(await readLicenses())[key];
+      if(!lic)continue;
+      try{
+        await syncBridgeLicense(key,lic);
+        await syncBridgeConfig(key,await getLicenseConfig(key,lic),Number(lic.commandRevision||0));
+        const check=await bridgeSelfTest(key,lic);
+        if(!check.mirrorExists||!check.activeMatches||!check.accountBindingCompatible||!check.bridgeConfigExists||
+            check.localCommandRevision!==check.remoteCommandRevision)throw bridgeFailure('XAUCLOUD_BRIDGE_SELF_TEST_FAILED',502);
+        ok++;
+      }catch(e){failed++;console.error('APEX_BRIDGE_CHECK_FAILED',maskLicense(key),String(e?.message||e));}
     }
-    bridgeSyncState.licenses=Object.keys(licenses).length;
-    bridgeSyncState.status='OK';bridgeSyncState.finishedAt=new Date().toISOString();
-    console.log(`APEX_BRIDGE_STARTUP_OK licenses=${bridgeSyncState.licenses}`);
+    bridgeSyncState.licenses=ok;
+    bridgeSyncState.failed=failed;
+    bridgeSyncState.status=failed||recovery?.reason?'DEGRADED':'OK';bridgeSyncState.finishedAt=new Date().toISOString();
+    bridgeSyncState.error=bridgeSyncState.status==='OK'?null:'BRIDGE_RECONCILIATION_INCOMPLETE';
+    console.log(`APEX_BRIDGE_SYNC ${bridgeSyncState.status} licenses=${ok} failed=${failed}`);
     return bridgeSyncState;
   }catch(e){
     bridgeSyncState.status='ERROR';bridgeSyncState.finishedAt=new Date().toISOString();
     bridgeSyncState.error=String(e?.message||e);
     throw e;
-  }
+  }finally{bridgeReconciling=false;}
 }
 
 //======================= EA authentication ============================
@@ -724,8 +779,13 @@ async function validateEa(licenseKey,account,{claim=true}={}){
       lic.activatedAt=lic.activatedAt||new Date().toISOString();
       lic.updatedAt=new Date().toISOString();
       licenses[key]=lic;
-      await writeLicenses(licenses);
-      if(!APEX4_NATIVE_PREVIEW)await syncBridgeLicense(key,lic,{queueOnFailure:true}).catch(()=>null);
+      await writeLicenseEntry(key,lic);
+      if(APEX4_NATIVE_PREVIEW){
+        // Persist local native ownership before mirroring the account used by
+        // the canonical journal. On an outage, startup/periodic recovery retries.
+        void syncBridgeLicense(key,lic,{queueOnFailure:true})
+          .catch(e=>console.error('APEX_NATIVE_BIND_MIRROR_DEFERRED',String(e?.message||e)));
+      }else await syncBridgeLicense(key,lic,{queueOnFailure:true}).catch(()=>null);
       console.log(`APEX_LICENSE_FIRST_CLAIM license=${maskLicense(key)} account=${accountS}`);
     }
     return {ok:true,status:'ACTIVE',key,lic,licenses,claimed:claim};
@@ -735,7 +795,9 @@ async function stampHeartbeat(v,payload){
   return withLock('lic:'+v.key,async()=>{
     const now=new Date().toISOString();
     const licenses=await readLicenses();
-    const lic=licenses[v.key]||v.lic;
+    const lic=licenses[v.key];
+    if(licenseStatusFor(lic)!=='ACTIVE'||String(lic.account||'')!==String(payload.account??payload.account_number??''))
+      throw Object.assign(new Error('not_bound'),{httpStatus:403});
     lic.lastSeen=now;
     lic.lastAccount=String(payload.account??payload.account_number??'');
     lic.broker=String(payload.broker||payload.broker_server||'').slice(0,120);
@@ -768,7 +830,7 @@ async function stampHeartbeat(v,payload){
     lic.magic=Number(payload.magic??lic.magic??0);
     lic.updatedAt=now;
     licenses[v.key]=lic;
-    await writeLicenses(licenses);
+    await writeLicenseEntry(v.key,lic);
     v.licenses=licenses;v.lic=lic;
     return lic;
   });
@@ -1168,7 +1230,7 @@ function settingsView(c){return {
 
 //======================= dashboard projection =========================
 async function buildMe(key){
-  const licenses=await readLicenses(),lic=licenses[key],status=licenseStatusFor(lic),cfg=await getLicenseConfig(key);
+  const licenses=await readLicenses(),lic=licenses[key],status=licenseStatusFor(lic),cfg=await getLicenseConfig(key,lic);
   const desiredHash=configHash(cfg);
   const release=await RELEASE_STORE.status();
   const nativePreview=APEX4_NATIVE_PREVIEW;
@@ -1180,7 +1242,7 @@ async function buildMe(key){
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
     strategy:nativeMode,appliedStrategy:nativeFresh?native.strategy:null,
     stopLoss:nativeStopLoss(lic?.nativeStopLoss),appliedStopLoss:nativeFresh?native.stopLossMode??null:null,stopLossControl:nativeFresh?native.stopLossControl===true:null,
-    fresh:nativeFresh,basket:nativeFresh?native:null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
+    fresh:nativeFresh,basket:nativeFresh?((({nativeInstanceId,...publicSnapshot})=>publicSnapshot)(native)):null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
     outlookKnowledge,marketAnalysis,
     execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
@@ -1197,7 +1259,8 @@ async function buildMe(key){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
     return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
       armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
-      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at}},
+      control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at},
+        receipt:nativeControlReceipt(nativeFresh?native:null,Number(lic.commandRevision||0),cfg,candidate.strategy,candidate.stopLoss)},
       account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
@@ -1364,8 +1427,36 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style',
+        dashboardRevision:'v4-control-receipts-20261216',link:'command-center-style',
         publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
+    }
+
+    // Separate from control: accepting an already confirmed deal never grants
+    // authority to place an order or renew an entry lease.
+    if(req.method==='POST'&&u.pathname==='/api/apex/v4/native-deals'){
+      if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
+      const b=await body(req,65536);
+      if(!b||!Array.isArray(b.deals)||b.deals.length<1||b.deals.length>50)return json(res,400,{error:'INVALID_RECEIPT_BATCH'});
+      const key=normalizeLicense(b.license),account=String(b.account||'');
+      const scope=nativeReportScope(b);
+      if(!scope)return json(res,400,{error:'INVALID_NATIVE_SCOPE'});
+      if(!throttle('apex-native-deals-'+key,ip,50,60_000))return json(res,429,{error:'RATE_LIMITED'});
+      return await withLock('lic:'+key,async()=>{
+        const lic=(await readLicenses())[key],owner=lic?.nativeOwner;
+        if(licenseStatusFor(lic)!=='ACTIVE'||String(lic.account||'')!==account||!
+          (owner?.instanceId===b.terminalInstanceId&&owner.brokerServer===b.brokerServer&&
+            owner.reportScope?.symbol===scope.symbol&&owner.reportScope.magic===scope.magic))
+          return json(res,403,{error:'NOT_BOUND'});
+        try{
+          const ack=await NATIVE_DEALS.record({license:key,account,brokerServer:owner.brokerServer,...scope},b.deals);
+          if(ack.status!=='PERSISTED'||!Array.isArray(ack.receipts)||ack.receipts.length!==b.deals.length)
+            return json(res,503,{ok:false,error:'NATIVE_DEALS_NOT_PERSISTED'});
+          res.setHeader('X-Apex-Deal-Ack',ack.receipts.map(receipt=>receipt.dealId).join(','));
+          return json(res,200,{ok:true,...ack});
+        }catch(e){
+          return json(res,e?.httpStatus||503,{ok:false,error:'NATIVE_DEALS_NOT_PERSISTED'});
+        }
+      });
     }
 
     // Native basket contract: follow the selected XauCloud public STRONG Outlook.
@@ -1385,35 +1476,72 @@ const server=http.createServer(async(req,res)=>{
       if(!NATIVE_STRATEGIES.includes(b.strategy))return send(200,'NONE|NOT_ARMED');
       const snapshot=nativeBasketStatus(b,Date.now(),false);
       if(!snapshot)return send(400,'NONE|INVALID_BASKET_STATUS');
+      const echo=readNativeControlEcho(b);
+      if(echo===false)return send(400,'NONE|INVALID_CONTROL_RECEIPT');
       const v=await validateEa(b.license,b.account,{claim:true});
-      if(!v.ok||String(v.lic?.account||'')!==String(b.account||''))return send(403,'NONE|NOT_BOUND');
+      const account=String(b.account||'');
+      if(!v.ok||String(v.lic?.account||'')!==account)return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-'+(controlOnly?'control:':'outlook:')+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      let strategy,positionAlert,stopLoss;
-      const valid=await withLock('lic:'+v.key,async()=>{
+      let strategy,positionAlert,stopLoss,revision,denial;
+      const valid=await withLock('native-control-ownership',()=>withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
-        if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==String(b.account||''))return false;
-        const cfg=await getLicenseConfig(v.key);
+        if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==account)return false;
+        const granted=nativeTerminalGrant({licenses:all,key:v.key,current,echo,account,allowAcquire:controlOnly,now:snapshot.observedAt});
+        if(!granted.allowed){denial=granted.reason;return false;}
+        let ownerUpdated=granted.owner&&granted.owner!==current.nativeOwner;
+        if(ownerUpdated)current.nativeOwner={...granted.owner,...(current.nativeOwner?.instanceId===echo?.instanceId?{reportScope:current.nativeOwner.reportScope}:{})};
+        if(echo&&controlOnly){
+          const scope=nativeReportScope(b);
+          if(scope&&!current.nativeOwner.reportScope){current.nativeOwner={...current.nativeOwner,reportScope:scope};ownerUpdated=true;}
+          // A chart changing symbol/magic must not inherit the old scope or its
+          // control grant. Existing broker-level protection remains in place.
+          if(current.nativeOwner.reportScope&&(!scope||scope.symbol!==current.nativeOwner.reportScope.symbol||scope.magic!==current.nativeOwner.reportScope.magic)){
+            denial="NATIVE_REPORT_SCOPE_MISMATCH";return false;
+          }
+        }
+        const cfg=await getLicenseConfig(v.key,current);
+        revision=Number(current.commandRevision||0);
         strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
         stopLoss=snapshot.stopLossControl?nativeStopLoss(current.nativeStopLoss):undefined;
+        snapshot.controlRevisionSupported=Boolean(echo);
+        snapshot.controlRevision=echo&&echo.appliedRevision<=revision?echo.appliedRevision:null;
         const prev=current.nativeBasket;
-        positionAlert=nativePositionAlert(prev,snapshot,{license:v.key,account:String(b.account)});
-        if(!prev||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly'].some(k=>prev[k]!==snapshot[k])){
+        const sameOwnerSnapshot=prev&&prev.controlRevisionSupported===snapshot.controlRevisionSupported&&
+          current.lastAccount===account&&(!echo||prev.nativeInstanceId===echo.instanceId);
+        // Omit instance ID from the customer projection: it is terminal ownership,
+        // not trading evidence. Store separately and strip below on read.
+        if(echo)snapshot.nativeInstanceId=echo.instanceId;
+        positionAlert=nativePositionAlert(sameOwnerSnapshot?prev:null,snapshot,{license:v.key,account});
+        if(ownerUpdated||!sameOwnerSnapshot||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly','controlRevision'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
-          current.lastAccount=String(b.account);await writeLicenses(all);
+          current.lastAccount=account;await writeLicenseEntry(v.key,current);
         }
         return true;
-      });
-      if(!valid)return send(403,'NONE|NOT_BOUND');
+      }));
+      if(!valid){
+        if(denial){res.setHeader('X-Apex-Control-Status',denial);return send(200,'NONE|NOT_ARMED');}
+        return send(403,'NONE|NOT_BOUND');
+      }
+      const wire=payload=>nativeStrategyWire(payload)+(echo?'|REV:'+revision:'');
+      const stillCurrent=async()=>{
+        const recent=(await readLicenses())[v.key];
+        if(licenseStatusFor(recent)!=='ACTIVE'||String(recent.account||'')!==account||Number(recent.commandRevision||0)!==revision)return false;
+        if(echo&&(recent.nativeOwner?.instanceId!==echo.instanceId||recent.nativeOwner?.brokerServer!==echo.brokerServer||recent.nativeOwner.expiresAt<=Date.now()))return false;
+        return (await getLicenseConfig(v.key,recent)).armed===true;
+      };
       if(positionAlert)appendEvent(positionAlert).catch(e=>console.error('APEX_NATIVE_ALERT_FAILED',String(e?.message||e)));
       // Chat reads this sanitized terminal observation even when Outlook is off.
       // Observation is independent of trading authority; never wait for chat before serving a canonical Outlook.
       void apex4Runtime().then(m=>m.observeNativeChat(v.key,snapshot)).catch(()=>{});
-      if(controlOnly)return send(200,nativeStrategyWire({armed:snapshot.armed,strategy,stopLoss}));
-      if(!snapshot.armed)return send(200,nativeStrategyWire({armed:false,strategy,stopLoss}));
-      if(strategy==='PULLBACK'||strategy==='OFF')return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
+      if(controlOnly)return send(200,wire({armed:snapshot.armed,strategy,stopLoss}));
+      if(!snapshot.armed)return send(200,wire({armed:false,strategy,stopLoss}));
+      if(strategy==='PULLBACK'||strategy==='OFF')return send(200,wire({armed:true,strategy,stopLoss}));
       try{
         const hours=PUBLIC_OUTLOOK_HOURS;
         const result=bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null};
+        // A pause, revoke, stop change or rebind can land while Outlook is in flight.
+        // Never issue the old armed plan or an old revision as a response to it.
+        if(!await stillCurrent())return send(200,'NONE|NOT_ARMED');
         const now=Date.now();
         res.setHeader('X-Apex-Outlook-Status',result.status);
         const signal=result.signal;
@@ -1423,11 +1551,12 @@ const server=http.createServer(async(req,res)=>{
           const alert=nativeSignalAlert(signal,{license:v.key,account:String(b.account)});
           if(alert)recordNativeSignalAlert(v.key,alert).catch(e=>console.error('APEX_OUTLOOK_ALERT_FAILED',String(e?.message||e)));
         }
-        return send(200,nativeStrategyWire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now,stopLoss}));
+        return send(200,wire({armed:true,strategy,plan:plan&&/^[A-Za-z0-9_-]{1,100}$/.test(plan.id)?plan:null,signal,now,stopLoss}));
       }catch{
         // Pullback recognition remains independent of the Outlook source.
         res.setHeader('X-Apex-Outlook-Status','CANONICAL_OUTLOOK_UNAVAILABLE');
-        return send(200,nativeStrategyWire({armed:true,strategy,stopLoss}));
+        if(!await stillCurrent())return send(200,'NONE|NOT_ARMED');
+        return send(200,wire({armed:true,strategy,stopLoss}));
       }
     }
 
@@ -1525,7 +1654,7 @@ const server=http.createServer(async(req,res)=>{
           lic.lastAckRevision=rev;lic.lastAckStatus=String(b.status||'ACK');lic.lastAckAt=new Date().toISOString();
           lic.appliedRevision=Number(b.appliedRevision||rev);
           if(b.configHash)lic.appliedConfigHash=String(b.configHash).slice(0,64);
-          licenses[v.key]=lic;await writeLicenses(licenses);
+          await writeLicenseEntry(v.key,lic);
         }
       });
       await appendEvent({type:'COMMAND_ACK',license:v.key,account:String(b.account||''),revision:rev,
@@ -1602,12 +1731,13 @@ const server=http.createServer(async(req,res)=>{
       if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
       const b=await body(req,8192);
       if(!NATIVE_STRATEGIES.includes(b.strategy))return json(res,400,{error:'invalid_strategy'});
-      const saved=await withLock('lic:'+session.lic,async()=>{
-        const all=await readLicenses(),lic=all[session.lic];
-        if(licenseStatusFor(lic)!=='ACTIVE')return false;
-        lic.nativeStrategy=b.strategy;await writeLicenses(all);return true;
+      const revision=await withLock('lic:'+session.lic,async()=>{
+        const lic=(await readLicenses())[session.lic];
+        if(licenseStatusFor(lic)!=='ACTIVE')return null;
+        const commandRevision=Number(lic.commandRevision||0)+1;
+        await writeLicenseEntry(session.lic,{...lic,nativeStrategy:b.strategy,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
       });
-      return saved?json(res,200,{ok:true,strategy:b.strategy}):json(res,403,{error:'license_not_active'});
+      return revision!==null?json(res,200,{ok:true,strategy:b.strategy,commandRevision:revision}):json(res,403,{error:'license_not_active'});
     }
     // Basket stop loss chosen on the dashboard: SL100 (default), SL50 or NONE.
     if(req.method==='POST'&&u.pathname==='/api/session/native-stop-loss'){
@@ -1616,12 +1746,13 @@ const server=http.createServer(async(req,res)=>{
       if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
       const b=await body(req,8192);
       if(!NATIVE_STOP_LOSSES.includes(b.stopLoss))return json(res,400,{error:'invalid_stop_loss'});
-      const saved=await withLock('lic:'+session.lic,async()=>{
-        const all=await readLicenses(),lic=all[session.lic];
-        if(licenseStatusFor(lic)!=='ACTIVE')return false;
-        lic.nativeStopLoss=b.stopLoss;await writeLicenses(all);return true;
+      const revision=await withLock('lic:'+session.lic,async()=>{
+        const lic=(await readLicenses())[session.lic];
+        if(licenseStatusFor(lic)!=='ACTIVE')return null;
+        const commandRevision=Number(lic.commandRevision||0)+1;
+        await writeLicenseEntry(session.lic,{...lic,nativeStopLoss:b.stopLoss,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
       });
-      return saved?json(res,200,{ok:true,stopLoss:b.stopLoss}):json(res,403,{error:'license_not_active'});
+      return revision!==null?json(res,200,{ok:true,stopLoss:b.stopLoss,commandRevision:revision}):json(res,403,{error:'license_not_active'});
     }
     if(req.method==='POST'&&u.pathname==='/api/session/config'){
       const s=verifySession(cookies(req).apex_session);if(!s)return json(res,401,{error:'no_session'});
@@ -1823,6 +1954,8 @@ const server=http.createServer(async(req,res)=>{
         return json(res,401,{error:'unauthorized'});
       }
       const b=await body(req),key=normalizeLicense(b.key)||genLicense();
+      const expiry=b.expiresAt!==undefined?parseLicenseExpiry(b.expiresAt):null;
+      if(expiry&&!expiry.ok)return json(res,400,{error:'invalid_license_expiry'});
       const result=await withLock('lic:'+key,async()=>{
         const ls=await readLicenses(),old=ls[key]||{},now=new Date().toISOString();
         // APEX-AUDIT-022: an admin edit must not silently break an existing atomic
@@ -1836,11 +1969,18 @@ const server=http.createServer(async(req,res)=>{
           // the per-license config and is written below so the two cannot disagree.
           licenseTier:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old.licenseTier||old.accountProfile||'NORMAL'),
           accountProfile:['NORMAL','UNLIMITED'].includes(b.accountProfile)?b.accountProfile:(old.accountProfile||'NORMAL'),
-          expiresAt:b.expiresAt!==undefined?(b.expiresAt||null):(old.expiresAt||null),
+          expiresAt:expiry?expiry.value:(old.expiresAt||null),
           commandRevision:Number(old.commandRevision||0),createdAt:old.createdAt||now,updatedAt:now};
         if(clearing)next.activatedAt=null;
-        ls[key]=next;
-        await writeLicenses(ls);
+        if(next.account!==String(old.account||'')||clearing){
+          next.activatedAt=null;next.nativeBasket=null;next.nativeOwner=null;next.lastSeen=null;next.lastAccount=null;
+          if(APEX4_NATIVE_PREVIEW&&ls[key]){
+            next.nativeConfig=clean({...await getLicenseConfig(key,old),armed:false});
+            next.configHash=configHash(next.nativeConfig);
+            next.commandRevision+=1;
+          }
+        }
+        await writeLicenseEntry(key,next);
         return {next,clearing};
       });
       // Align the execution profile with the licence tier, transactionally and with a
@@ -1849,7 +1989,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.accountProfile&&['NORMAL','UNLIMITED'].includes(b.accountProfile)){
         const cur=await getLicenseConfig(key);
         if(cur.accountProfile!==b.accountProfile)
-          cfgResult=await saveLicenseConfig(key,{accountProfile:b.accountProfile},{bumpRevision:true});
+          cfgResult=await saveLicenseConfig(key,{accountProfile:b.accountProfile},{bumpRevision:true,allowInactive:true});
       }
       await syncBridgeLicense(key,result.next,{resetAccount:result.clearing,queueOnFailure:true});
       if(!cfgResult)await syncBridgeConfig(key,await getLicenseConfig(key),Number(result.next.commandRevision||0),{queueOnFailure:true});
@@ -1917,6 +2057,19 @@ const server=http.createServer(async(req,res)=>{
   }
 });
 
+let nativeDealDrainBusy=false;
+async function drainNativeDealReceipts(){
+  if(!APEX4_NATIVE_PREVIEW||!bridgeConfigured()||nativeDealDrainBusy)return;
+  nativeDealDrainBusy=true;
+  try{
+    const rows=await readLicenses();
+    const lookup=new Map(Object.keys(rows).map(key=>[nativeDealLicenseDigest(key),key]));
+    await NATIVE_DEALS.drainAll(identity=>lookup.get(identity.licenseDigest)??null,
+      (receipt,{idempotencyKey,license})=>bridgeRequest('/api/cloud/apex/bridge/native-deal',
+        {method:'POST',payload:{license,receipt},idempotencyKey}),{limit:25,scopeLimit:64});
+  }finally{nativeDealDrainBusy=false;}
+}
+
 await ensure();
 await NOTIFICATIONS.ensure().catch(e=>console.error('APEX_PUSH_STARTUP_DEFERRED',String(e?.message||e)));
 if(process.env.NODE_ENV!=='test'){
@@ -1936,6 +2089,9 @@ if(process.env.NODE_ENV!=='test'){
   // it never blocks startup or a dashboard request.
   server.listen(PORT,'0.0.0.0',()=>console.log(`XauCloud Apex v${MANIFEST.version} listening on ${PORT}`));
   syncAllLicensesAtStartup().catch(e=>console.error('APEX_BRIDGE_STARTUP_DEFERRED',String(e?.message||e)));
+  // Repeat health reconciliation without overlapping jobs. Native local state
+  // remains authoritative; bridge recovery only fills genuinely missing records.
+  setInterval(()=>{if(APEX4_NATIVE_PREVIEW)syncAllLicensesAtStartup().catch(e=>console.error('APEX_BRIDGE_RECONCILE_DEFERRED',String(e?.message||e)));},5*60_000).unref?.();
   NOTIFICATIONS.start({intervalMs:5000});
   if(APEX4_PREVIEW){
     void runApex4Learning();
@@ -1944,6 +2100,7 @@ if(process.env.NODE_ENV!=='test'){
   setTimeout(()=>{reconcileNotificationBridgeEvents().catch(e=>console.error('APEX_PUSH_BRIDGE_RECONCILE_FAILED',String(e?.message||e)))},1500).unref?.();
   setInterval(()=>{reconcileNotificationBridgeEvents().catch(e=>console.error('APEX_PUSH_BRIDGE_RECONCILE_FAILED',String(e?.message||e)))},8000).unref?.();
   setInterval(()=>{drainOutbox().catch(e=>console.error('APEX_OUTBOX_DRAIN_FAILED',String(e?.message||e)))},15_000).unref?.();
+  setInterval(()=>{drainNativeDealReceipts().catch(e=>console.error('APEX_NATIVE_DEAL_RETRY_DEFERRED',String(e?.message||e)))},5000).unref?.();
   setInterval(()=>{reconcileManagerLeases().catch(e=>console.error('APEX_MANAGER_LEASE_FAILED',String(e?.message||e)))},8000).unref?.();
 }
 export {server};

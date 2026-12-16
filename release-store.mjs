@@ -29,18 +29,37 @@ export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = f
   if (!/^[a-zA-Z0-9._-]+\.ex5$/.test(publicFilename)) throw new Error('invalid_release_filename');
   const storedFilename = sha256 => `${publicFilename.slice(0, -4)}-${sha256}.ex5`;
 
-  async function readManifest() {
+  const fallbackPins = nativeRelease?.approvedFallbacks ?? [];
+  const compareVersions = (a,b) => {
+    const [aMajor,aMinor] = a.split('.').map(Number), [bMajor,bMinor] = b.split('.').map(Number);
+    return aMajor-bMajor || aMinor-bMinor;
+  };
+  if (!Array.isArray(fallbackPins) || fallbackPins.length > 8 || (!approvedSha256 && fallbackPins.length) ||
+      fallbackPins.some((pin,index) => !/^\d+\.\d+$/.test(pin?.version || '') ||
+        compareVersions(pin.version,version) >= 0 || !/^[a-f0-9]{64}$/.test(pin.sha256 || '') ||
+        pin.sha256 === approvedSha256 ||
+        fallbackPins.slice(0,index).some(other=>other.version === pin.version || other.sha256 === pin.sha256)))
+    throw new Error('invalid_approved_release_fallbacks');
+  const archivedManifest = sha256 => path.join(directory, `approved-${sha256}.json`);
+
+  async function readRecord(manifestFile) {
     let record;
-    try { record = JSON.parse(await fs.readFile(manifestPath, 'utf8')); }
+    try { record = JSON.parse(await fs.readFile(manifestFile, 'utf8')); }
     catch (error) {
       if (error?.code === 'ENOENT') return null;
       throw fail('release_manifest_unavailable', 503);
     }
+    return record;
+  }
+
+  async function readManifest(manifestFile = manifestPath) {
+    const record=await readRecord(manifestFile);
     if (!record || !/^[a-f0-9]{64}$/.test(record.sha256 || '') ||
-        (approvedSha256 && record.sha256 !== approvedSha256) ||
         record.file !== storedFilename(record.sha256)) return null;
-    const repairingLabel = legacyPublishedLabel !== null && record.version === legacyPublishedLabel;
-    if (record.version !== version && !repairingLabel) return null;
+    const repairingLabel = legacyPublishedLabel !== null && record.version === legacyPublishedLabel && record.sha256 === approvedSha256;
+    const isCurrent = (record.version === version || repairingLabel) && (!approvedSha256 || record.sha256 === approvedSha256);
+    const isFallback = fallbackPins.some(pin => pin.version===record.version && pin.sha256===record.sha256);
+    if (!isCurrent && !isFallback) return null;
     try {
       const filePath = path.join(directory, record.file);
       if (approvedSha256) {
@@ -48,7 +67,7 @@ export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = f
         // the approved release. The on-disk upload remains intact for rollback.
         const file = await fs.readFile(filePath);
         if (file.length !== record.sizeBytes ||
-            crypto.createHash('sha256').update(file).digest('hex') !== approvedSha256) return null;
+            crypto.createHash('sha256').update(file).digest('hex') !== record.sha256) return null;
       } else {
         await fs.access(filePath);
       }
@@ -56,10 +75,28 @@ export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = f
     return repairingLabel ? { ...record, version } : record;
   }
 
+  async function activeRelease() {
+    let current, manifestError;
+    try { current = await readManifest(); } catch (error) { manifestError = error; }
+    if (current?.version===version) return current;
+    if (approvedSha256) {
+      const own = await readManifest(archivedManifest(approvedSha256)).catch(()=>null);
+      if (own?.version===version && own.sha256===approvedSha256) return own;
+    }
+    if (current) return current;
+    for (const pin of fallbackPins) {
+      const record = await readManifest(archivedManifest(pin.sha256)).catch(()=>null);
+      if (record?.version===pin.version && record.sha256===pin.sha256) return record;
+    }
+    if (manifestError) throw manifestError;
+    return null;
+  }
+
   async function status() {
-    const record = await readManifest();
+    const record = await activeRelease();
     return record ? {
       available: true, version: record.version,
+      ...(record.version !== version ? { expectedVersion: version, fallback: true } : {}),
       filename: publicFilename, sha256: record.sha256,
       sizeBytes: record.sizeBytes, publishedAt: record.publishedAt,
       downloadUrl: '/api/session/bot/download'
@@ -93,16 +130,28 @@ export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = f
       await fs.writeFile(tmpFile, file, { flag: 'wx', mode: 0o600 });
       await fs.rename(tmpFile, path.join(directory, name));
     } finally { await fs.rm(tmpFile, { force: true }).catch(() => {}); }
-    const tmpManifest = path.join(directory, `.${crypto.randomUUID()}.json`);
-    try {
-      await fs.writeFile(tmpManifest, JSON.stringify(record, null, 2), { flag: 'wx', mode: 0o600 });
-      await fs.rename(tmpManifest, manifestPath);
-    } finally { await fs.rm(tmpManifest, { force: true }).catch(() => {}); }
+    // Preserve the last published and still explicitly approved release before
+    // promoting; customers never see an intermediate manifest or unpinned bytes.
+    const rawPrevious = approvedSha256 ? await readRecord(manifestPath) : null;
+    if (/^\d+\.\d+$/.test(rawPrevious?.version || '') && compareVersions(rawPrevious.version,version)>0)
+      throw fail('newer_release_already_published',409);
+    const previous = await readManifest().catch(()=>null);
+    if (previous && previous.version !== version)
+      await writeManifest(archivedManifest(previous.sha256), previous);
+    await writeManifest(manifestPath, record);
     return status();
   }
 
+  async function writeManifest(destination, record) {
+    const tmpManifest = path.join(directory, `.${crypto.randomUUID()}.json`);
+    try {
+      await fs.writeFile(tmpManifest, JSON.stringify(record, null, 2), { flag: 'wx', mode: 0o600 });
+      await fs.rename(tmpManifest, destination);
+    } finally { await fs.rm(tmpManifest, { force: true }).catch(() => {}); }
+  }
+
   async function binary() {
-    const record = await readManifest();
+    const record = await activeRelease();
     if (!record) throw fail('compiled_release_not_published', 404);
     let data;
     try { data = await fs.readFile(path.join(directory, record.file)); }

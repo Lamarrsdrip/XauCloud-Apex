@@ -10,9 +10,11 @@ command. Keep the existing persistent `DATA_DIR`, production secrets and
 environment settings. The production app uses native mode by default.
 [Hostinger Node.js redeployment guide](https://www.hostinger.com/support/how-to-redeploy-a-node-js-application/)
 
-1. Verify that [Apex health](https://apex.xaucloud.io/health) reports version
-   `4.117` and build ID `apex-v4-native-4.117`.
-2. The versioned v4.117 compiled EX5 was verified in MetaEditor. In the Apex
+1. Compare [Apex health](https://apex.xaucloud.io/health) `version` and `buildId`
+   against `nativeRelease` in [version.json](../version.json). A healthy web app does
+   not prove a broker terminal is connected or that its build was published.
+2. Compile the pinned source in MetaEditor and validate the resulting EX5 on a demo
+   MT5 account before promotion. In the Apex
    Admin release card, an already-uploaded binary may be recognized without
    reupload, but only if it exactly matches the SHA-256 pinned in
    [version.json](../version.json). If no compiled release is available,
@@ -22,9 +24,11 @@ environment settings. The production app uses native mode by default.
    `Apex-V4.ex5`. Compare its SHA-256 with the published value and the original
    compiled file using `shasum -a 256`.
 4. In MT5, install the downloaded file under `MQL5/Experts` and allow
-   WebRequest to `https://apex.xaucloud.io`. Attach Apex V4 to a supported Gold
-   chart. In Inputs, enter the **License key** (the optional evidence identifier is not a license field) and leave **Enable Apex execution** enabled (the default). Enable Algo Trading in the terminal. Use the dashboard to arm the EA; both Pullbacks and Hourly Outlook default to enabled for a new strategy selection. Existing explicit strategy and pause choices are retained. **Settings applied** confirms that MT5
-   acknowledged both choices.
+   WebRequest to `https://apex.xaucloud.io`. Attach Apex V4 to your broker’s Gold chart on a USD-denominated MT5 hedging
+   account. Keep MT5 running. In Inputs, enter the **License key** (the optional evidence identifier is not a license field) and leave **Enable Apex execution** enabled (the default). Enable Algo Trading in the terminal. Use the dashboard to arm the EA; both Pullbacks and Hourly Outlook default to enabled for a new strategy selection. Existing explicit strategy and pause choices are retained. Check the dashboard for a fresh MT5 receipt. **Saved** means the website stored
+   your preference, not that MT5 applied it. Older EA builds may not confirm the
+   exact change; check MT5 directly. Stop-loss preferences apply to new baskets,
+   and acknowledgment does not prove a stop was accepted for an open position.
 
 The build preserves the tested USD hedging setup and checks each requested
 order against the connected broker's margin and volume rules. For a license
@@ -32,8 +36,8 @@ already bound to another MT5 account, use the existing admin account binding
 before connecting the new terminal.
 
 The native EX5 is stored under `DATA_DIR/bot-releases/apex-v4`. The dashboard
-download is the V4 delivery path. The separate email bridge documented below
-uses the legacy filename format.
+download and install email can deliver the same `Apex-V4.ex5`. The legacy email
+bridge also accepts the separate legacy filename format.
 
 ## Legacy release and email bridge scope
 
@@ -62,13 +66,14 @@ The Apex repository currently contains v3.10.0 source, **not a current compiled 
 ## Release safety
 
 - Release files and metadata are stored in persistent `DATA_DIR/bot-releases`, separate from the replaceable code checkout.
-- The dashboard shows **not published** until the compiled .ex5 matching the current `version.json` exists.
+- When advancing `nativeRelease.version`/`sha256`, include the immediately preceding published release’s exact `{version,sha256}` in `nativeRelease.approvedFallbacks` unless that build has been revoked. Use most recent first. Never guess hashes or carry over a revoked build.
+- A listed previous approved native release remains downloadable under its real version while a new build is pending. Without a verified fallback, the UI correctly shows not published. Publish only the exact current pinned EX5; verify the actual downloadable SHA from a licensed dashboard. Promotion switches the manifest atomically, after writing the binary and archiving the prior approved manifest. Legacy release behavior is unchanged.
 - The release SHA-256 and size are checked before download or emailing, and writes use atomic file replacement.
 - Users need a valid active-license session to download. Admin token is required to publish and to initiate email sending.
 - Email relay requires `APEX_BRIDGE_SECRET` shared server-side; the admin sends the binary through the bridge, not through a public unauthenticated attachment URL.
 - Requests have bounded sizes; mail and release actions are rate-limited; email requests are deduplicated and delivery outcomes recorded without storing SMTP passwords or API keys.
 
-## User instructions included in the email
+## Legacy user instructions included in the email
 
 - Copy the one compiled `.ex5` file into `MQL5/Experts` and refresh MT5.
 - Allow WebRequest for **both** `https://xaucloud.io` and `https://apex.xaucloud.io`.

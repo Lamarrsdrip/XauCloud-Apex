@@ -262,7 +262,7 @@ button{cursor:pointer}
 (function(){
 'use strict';
 
-var STATE = { me:null, page:'dashboard', pollTimer:null, adminToken:null, settingsTab:'setup', settingsExpanded:{} };
+var STATE = { me:null, page:'dashboard', pollTimer:null, adminToken:null, settingsTab:'setup', settingsExpanded:{}, refreshFailed:false, refreshEpoch:0, refreshPending:false, controlSaving:false, controlUncertain:false };
 
 var NAV = [
   {id:'dashboard',label:'Overview'},
@@ -298,7 +298,7 @@ function openSettings(tab){
 // ---------- api ----------
 function api(path, opts){
   opts = opts || {};
-  var o = { method: opts.method||'GET', headers: Object.assign({}, opts.headers||{}), credentials:'same-origin' };
+  var o = { method: opts.method||'GET', headers: Object.assign({}, opts.headers||{}), credentials:'same-origin', signal:opts.signal };
   if (opts.body !== undefined){ o.body = JSON.stringify(opts.body); o.headers['content-type']='application/json'; }
   return fetch(path, o).then(function(r){
     return r.text().then(function(t){
@@ -419,28 +419,58 @@ function logout(){
 }
 
 // ---------- polling ----------
+function refreshVisibleStatus(){
+  renderStatusPills();
+  if (STATE.page==='ai') window.AstraUI?.refreshMarket?.(STATE.me);
+  var main=document.getElementById('main');
+  if(!main)return;
+  if(['settings','account'].includes(STATE.page)&&STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET'){
+    var c=STATE.me.candidate;
+    var status=main.querySelector('[data-apx-connection]');
+    if(status)status.textContent=nativeConnectionLabel(STATE.me);
+    var version=main.querySelector('[data-apx-version]');
+    if(version)version.textContent=!STATE.refreshFailed&&c.fresh?c.basket?.eaVersion||'Not reported':'—';
+    var account=main.querySelector('[data-apx-account]');
+    if(account)account.textContent=STATE.me.license?.account||'Not connected';
+    var release=main.querySelector('[data-apx-release]');
+    if(release)release.innerHTML=nativeDownload(STATE.me.release||{});
+    var policy=main.querySelector('[data-apx-pullback-policy]');
+    if(policy)policy.textContent=nativePullbackPolicy(c);
+    var stop=main.querySelector('[data-apx-saved-stop]');
+    if(stop)stop.textContent=NATIVE_STOP_LOSS_NAMES[c.stopLoss]||'Not reported';
+    return;
+  }
+  if(!['dashboard','campaigns','history','learning'].includes(STATE.page)||STATE.controlSaving)return;
+  var opened=Array.from(main.querySelectorAll('.hist-item.open')).map(function(x){return x.id;});
+  var details=Array.from(main.querySelectorAll('details')).map(function(x){return x.open;});
+  renderPage();
+  opened.forEach(function(id){var x=document.getElementById(id);if(x){x.classList.add('open');var b=x.querySelector('[data-history-toggle]');if(b)b.setAttribute('aria-expanded','true');}});
+  Array.from(main.querySelectorAll('details')).forEach(function(x,i){if(i<details.length)x.open=details[i];});
+}
+async function refreshMe(){
+  if(STATE.refreshPending||STATE.controlSaving||!STATE.me)return;
+  var epoch=STATE.refreshEpoch, license=STATE.me.license?.key;
+  STATE.refreshPending=true;
+  try{
+    var me=await api('/api/auth/me',{signal:AbortSignal.timeout(6500)});
+    if(epoch!==STATE.refreshEpoch || license!==STATE.me?.license?.key)return;
+    STATE.me=me;
+    STATE.refreshFailed=false;
+    STATE.controlUncertain=false;
+    refreshVisibleStatus();
+  }catch(e){
+    if(epoch!==STATE.refreshEpoch || !STATE.me || license!==STATE.me.license?.key)return;
+    if(e.status===401){if(window.AstraUI&&window.AstraUI.resetChat)window.AstraUI.resetChat();STATE.me=null;stopPolling();showLogin();return;}
+    STATE.refreshFailed=true;
+    refreshVisibleStatus();
+  }finally{STATE.refreshPending=false;}
+}
 function startPolling(){
   stopPolling();
-  STATE.pollTimer = setInterval(function(){
-    api('/api/auth/me').then(function(me){
-      STATE.me = me;
-      renderStatusPills();
-      if (STATE.page==='ai') window.AstraUI?.refreshMarket?.(me);
-      if (['dashboard','campaigns','history','learning'].indexOf(STATE.page)>=0){
-        var main=document.getElementById('main');
-        if(main&&main.querySelector('#arm-toggle:disabled,#apx-outlook-toggle:disabled,#apx-pullback-toggle:disabled'))return;
-        var opened=main?Array.from(main.querySelectorAll('.hist-item.open')).map(function(x){return x.id;}):[];
-        var details=main?Array.from(main.querySelectorAll('details')).map(function(x){return x.open;}):[];
-        renderPage();
-        opened.forEach(function(id){var x=document.getElementById(id);if(x){x.classList.add('open');var b=x.querySelector('[data-history-toggle]');if(b)b.setAttribute('aria-expanded','true');}});
-        if(main)Array.from(main.querySelectorAll('details')).forEach(function(x,i){if(i<details.length)x.open=details[i];});
-      }
-    }).catch(function(e){
-      if (e.status===401){if(window.AstraUI&&window.AstraUI.resetChat)window.AstraUI.resetChat(); STATE.me=null; stopPolling(); showLogin(); }
-    });
-  }, 8000);
+  STATE.refreshFailed=false;STATE.controlUncertain=false;
+  STATE.pollTimer=setInterval(refreshMe,8000);
 }
-function stopPolling(){ if (STATE.pollTimer) clearInterval(STATE.pollTimer); STATE.pollTimer=null; }
+function stopPolling(){ if (STATE.pollTimer) clearInterval(STATE.pollTimer); STATE.pollTimer=null; STATE.refreshEpoch++; }
 
 // ---------- routing ----------
 window.addEventListener('hashchange', route);
@@ -482,6 +512,7 @@ function renderNav(){
 
 function renderStatusPills(){
   var me=STATE.me||{}, wrap=document.getElementById('status-pills');
+  if(STATE.refreshFailed){wrap.innerHTML=pill('Status unavailable · last update shown','amber');return;}
   var mt5=(me.mt5&&me.mt5.status)||'DISCONNECTED', connected=mt5==='CONNECTED';
   var control=me.control||{}, desired=control.desired||{}, applied=control.applied||{};
   var requested=desired.armed===true;
@@ -549,20 +580,23 @@ function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(t
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
 function nativeStrategyControls(me){
  var c=me.candidate||{},mode=c.strategy||'BOTH',armed=me.control?.desired?.armed===true;
- var synced=c.fresh&&c.appliedStrategy===mode&&me.control?.applied?.inSync===true;
- var blocked=c.fresh?me.control?.applied?.blockedReason:null;
- var controlNote=blocked==='MT5_EXECUTION_DISABLED'?'Enable Algo Trading and Apex execution in MT5':blocked==='MT5_STRATEGY_DISABLED'?'Enable the selected strategy in MT5 Inputs':synced?'Settings applied':c.fresh?'Waiting for MT5 to apply settings':'Saved preferences · connect MT5 to apply';
+ var receipt=me.control?.receipt||c.receipt;
+ var synced=!STATE.refreshFailed && c.fresh && receipt?.supported===true && receipt.inSync===true;
+ var terminal=me.control?.applied;
+ var terminalStatus=!STATE.refreshFailed&&c.fresh&&['ARMED','DISARMED'].includes(c.status)?(c.status==='ARMED'?'ON':'OFF'):'Unverified';
+ var blocked=!STATE.refreshFailed&&c.fresh?terminal?.blockedReason:null;
+ var controlNote=STATE.controlUncertain?'Save not confirmed. Checking the server before another change.':STATE.refreshFailed?'Status unavailable. MT5 application cannot be verified.':blocked==='MT5_EXECUTION_DISABLED'?'Enable Algo Trading and Apex execution in MT5':blocked==='MT5_STRATEGY_DISABLED'?'Enable the selected strategy in MT5 Inputs':synced?'MT5 confirmed the saved settings':!c.fresh?'Saved preferences · connect MT5 to apply':receipt?.supported===true?'Saved · waiting for MT5 confirmation':'Saved · this MT5 build cannot confirm the exact change';
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
- +'<div class="apx-line"><div><strong>Auto trading</strong><p>Pause new orders; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
+ +'<div class="apx-line"><div><strong>Auto trading</strong><p>Saved preference. Pausing blocks new orders once MT5 applies it; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
- +nativeStopLossControl(c)
- +'<p class="apx-muted">'+esc(controlNote)+'</p></section>';
+ +nativeStopLossControl(c,synced)
+ +'<p class="apx-muted">MT5 last reported: '+esc(terminalStatus)+'</p><p class="apx-muted" role="status">'+esc(controlNote)+'</p></section>';
 }
 var NATIVE_STOP_LOSS_NAMES={SL100:'100 pips',SL50:'50 pips',NONE:'No stop loss'};
-function nativeStopLossControl(c){
+function nativeStopLossControl(c,synced){
  var sl=c.stopLoss||'SL100';
- var note=!c.fresh?'Saved · applies when MT5 connects':c.stopLossControl!==true?'Update Apex to 4.116 to use this':c.appliedStopLoss===sl?'Applied by MT5 to new baskets':'Waiting for MT5 to apply';
+ var note=synced&&c.appliedStopLoss===sl?'Confirmed for new baskets; existing positions are unchanged.':'Saved preference for new baskets; not a confirmation of broker stops.';
  return '<div class="apx-line"><div><strong>Stop loss</strong><p>'+esc(note)+'</p></div><select id="apx-stop-loss" aria-label="Stop loss" style="width:auto;min-width:140px">'
   +Object.keys(NATIVE_STOP_LOSS_NAMES).map(function(k){return '<option value="'+k+'" '+(k===sl?'selected':'')+'>'+NATIVE_STOP_LOSS_NAMES[k]+(k==='SL100'?' (default)':'')+'</option>';}).join('')+'</select></div>';
 }
@@ -618,22 +652,32 @@ function nativePublicOutlookLabel(k){
  return labels[k?.status]||'Waiting for XauCloud';
 }
 function nativeHome(me){
- var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh;
- return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(live?'MT5 connected':'MT5 offline'))
- +(!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
+ var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
+ return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ +(STATE.refreshFailed?'<div class="apx-offline" role="status"><span>Unable to refresh MT5. Values shown are from the last update.</span></div>':!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
  +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
  +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
+function nativeDownload(release){
+ return release.available
+  ? (release.fallback?'<span class="apx-muted">Previous approved release · v'+esc(release.expectedVersion)+' pending</span> ':'')+'<a class="apx-action" href="/api/session/bot/download" download>Download Apex-V4.ex5</a>'+(release.version?'<span class="apx-muted"> v'+esc(release.version)+'</span>':'')
+  : '<span class="apx-muted">Download pending publication</span>';
+}
+function nativePullbackPolicy(c){
+ var flag=!STATE.refreshFailed&&c.fresh?c.basket?.strongPullbacksOnly:null;
+ return flag===true?'STRONG only':flag===false?'Not limited to STRONG · other filters apply':'Not reported by MT5';
+}
+function nativeConnectionLabel(me){
+ return STATE.refreshFailed?'Status unavailable':me.candidate?.fresh?'Connected':me.mt5?.status==='STALE'?'Connection delayed':'Offline';
+}
 function nativeSetup(me,showDownload){
  var lic=me.license||{},c=me.candidate||{},release=me.release||{};
- var download=release.available
-   ? '<a class="apx-action" href="/api/session/bot/download" download>Download Apex-V4.ex5</a>'
-   : '<span class="apx-muted">Download pending publication</span>';
- return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip">'+esc(c.fresh?'Connected':'Offline')+'</span></div>'
- +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong>'+esc(lic.account||'Not connected')+'</strong></div>'
- +(c.fresh&&c.basket?.eaVersion?'<div class="apx-line"><span class="apx-kicker">Connected Apex version</span><strong>'+esc(c.basket.eaVersion)+'</strong></div>':'')
- +(showDownload?'<div class="apx-line"><strong>Apex V4</strong>'+download+'</div>':'')
- +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Attach Apex V4 to your broker’s Gold chart. Paste the key above into <strong>License key</strong>, turn on <strong>Enable Apex execution</strong> and enable Algo Trading.</li><li>On Overview, use Auto trading and the independent strategy switches. MT5 confirms when settings are applied.</li></ol></details>'
+
+ return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip" data-apx-connection>'+esc(nativeConnectionLabel(me))+'</span></div>'
+ +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong data-apx-account>'+esc(lic.account||'Not connected')+'</strong></div>'
+ +'<div class="apx-line"><span class="apx-kicker">Connected Apex version</span><strong data-apx-version>'+esc(!STATE.refreshFailed&&c.fresh?c.basket?.eaVersion||'Not reported':'—')+'</strong></div>'
+ +(showDownload?'<div class="apx-line"><strong>Apex V4</strong><div data-apx-release>'+nativeDownload(release)+'</div></div>':'')
+ +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Use a USD-denominated MT5 <strong>hedging</strong> account. Attach Apex V4 to your broker’s Gold chart. Paste the key above into <strong>License key</strong>, turn on <strong>Enable Apex execution</strong> and enable Algo Trading.</li><li>Keep MT5 running. On Overview, save Auto trading and strategy preferences and check for MT5 confirmation. A saved change alone does not prove it reached MT5.</li></ol></details>'
  +'<details><summary>Switch license</summary><div class="field"><label for="f-change-license">New license key</label><input id="f-change-license" autocomplete="off" spellcheck="false" placeholder="APEX-…"></div><div id="change-license-err" class="err-box" role="alert"></div><button class="apx-action" id="change-license-btn">Switch license</button></details></section>';
 }
 
@@ -963,37 +1007,59 @@ function wireOverviewControls(){
   });
 }
 
+async function saveDashboardControl(path, patch, apply){
+  if(STATE.controlSaving||STATE.controlUncertain||!STATE.me)return;
+  var license=STATE.me.license?.key;
+  var epoch=++STATE.refreshEpoch;
+  STATE.controlSaving=true;
+  document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
+  try{
+    var reply=await api(path,{method:'POST',body:patch,signal:AbortSignal.timeout(6500)});
+    if(epoch!==STATE.refreshEpoch||!STATE.me||license!==STATE.me.license?.key)return;
+    apply(STATE.me,reply);
+    toast('Saved. Check MT5 status for confirmation.');
+  }catch(e){
+    if(epoch!==STATE.refreshEpoch||!STATE.me||license!==STATE.me.license?.key)return;
+    // Network timeout or server failure can happen after persistence.
+    STATE.controlUncertain=!e.status||e.status>=500;
+    toast(STATE.controlUncertain?'Save not confirmed. Checking the server.':'Change rejected. No application confirmed.',true);
+  }finally{STATE.controlSaving=false;}
+  if(epoch!==STATE.refreshEpoch||!STATE.me)return;
+  renderStatusPills();
+  if(STATE.page==='dashboard')renderPage();
+  if(STATE.controlUncertain)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
+  refreshMe();
+}
+function markCommandPending(me,reply){
+  if(me.control?.receipt)me.control.receipt.inSync=false;
+  if(me.candidate?.receipt)me.candidate.receipt.inSync=false;
+  if(me.control?.desired&&Number.isSafeInteger(reply?.commandRevision))me.control.desired.revision=reply.commandRevision;
+}
 function wireDashboardControls(){
   var outlook=document.getElementById('apx-outlook-toggle'),pullback=document.getElementById('apx-pullback-toggle');
   if(outlook&&pullback){
     var change=function(){
       var mode=outlook.checked?(pullback.checked?'BOTH':'OUTLOOK'):(pullback.checked?'PULLBACK':'OFF');
-      outlook.disabled=pullback.disabled=true;
-      api('/api/session/native-strategy',{method:'POST',body:{strategy:mode}}).then(function(){return api('/api/auth/me');}).then(function(me){STATE.me=me;renderPage();toast('Strategy preferences saved');}).catch(function(){renderPage();toast('Could not save strategy.',true);});
+      saveDashboardControl('/api/session/native-strategy',{strategy:mode},function(me,reply){me.candidate.strategy=reply.strategy||mode;markCommandPending(me,reply);});
     };
     outlook.onchange=change;pullback.onchange=change;
   }
   var stopLoss=document.getElementById('apx-stop-loss');
   if(stopLoss)stopLoss.onchange=function(){
-    stopLoss.disabled=true;
-    api('/api/session/native-stop-loss',{method:'POST',body:{stopLoss:stopLoss.value}}).then(function(){return api('/api/auth/me');}).then(function(me){STATE.me=me;renderPage();toast('Stop loss saved: '+NATIVE_STOP_LOSS_NAMES[stopLoss.value]);}).catch(function(){renderPage();toast('Could not save stop loss.',true);});
+    var value=stopLoss.value;
+    saveDashboardControl('/api/session/native-stop-loss',{stopLoss:value},function(me,reply){me.candidate.stopLoss=reply.stopLoss||value;markCommandPending(me,reply);});
   };
   var copy=document.getElementById('apx-copy-license');if(copy)copy.onclick=function(){var key=STATE.me?.license?.key;if(key&&navigator.clipboard)navigator.clipboard.writeText(key).then(function(){toast('License copied');}).catch(function(){toast('Select and copy the license key',true);});};
-  var t = document.getElementById('arm-toggle');
-  if (t) t.addEventListener('change', function(){
-    var val = t.checked;
-    t.disabled = true;
-    api('/api/session/config', {method:'POST', body:{armed:val}}).then(function(r){
-      var d = (r && r.delivery) || '';
-      if (d==='BRIDGE_NOT_CONFIGURED') toast('Saved, but your MT5 connection is not ready. Check connection details in Settings.', true);
-      else if (d==='QUEUED_FOR_BRIDGE') toast('Your change is saved. Waiting for MT5 to confirm.');
-      else if(d==='NATIVE_LOCAL_SAVED')toast('Saved · MT5 will apply the trading switch');
-      else if (d==='EA_APPLIED' || r.inSync) toast(val?'Apex is now allowed to open new trades':'New trades are paused');
-      else toast('Your change is saved. Waiting for MT5 to confirm.');
-      return api('/api/auth/me');
-    }).then(function(me){ STATE.me=me; renderStatusPills(); if (STATE.page==='dashboard'||STATE.page==='settings') renderPage(); t.disabled=false; })
-    .catch(function(){ toast('Could not update — try again', true); t.checked=!val; t.disabled=false; });
-  });
+  var t=document.getElementById('arm-toggle');
+  if(t)t.onchange=function(){
+    var value=t.checked;
+    saveDashboardControl('/api/session/config',{armed:value},function(me,reply){
+      me.control=me.control||{};me.control.desired=me.control.desired||{};me.control.applied=me.control.applied||{};
+      me.control.desired.armed=value;me.control.applied.inSync=false;
+      markCommandPending(me,reply);
+    });
+  };
+  if(STATE.controlUncertain||STATE.controlSaving)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
 }
 
 // ---------- Campaigns ----------
@@ -1127,7 +1193,7 @@ function activateSettingsTab(tab){
 }
 
 function pageSettings(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI') +nativeSetup(me,true)+'<section class="apx-panel"><div class="apx-line"><div><strong>Notifications</strong><p>Manage trading alerts and device permissions.</p></div><a class="apx-action" href="#notifications">Open ↗</a></div></section>'+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Stop loss</span><strong>'+esc(NATIVE_STOP_LOSS_NAMES[me.candidate.stopLoss||'SL100'])+'</strong></div><div class="apx-line"><span>Pullbacks</span><strong>STRONG signals only</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches and the stop loss are on Home. With no stop loss, a full-margin basket can be liquidated by the broker.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Settings','Account, connection and AI') +nativeSetup(me,true)+'<section class="apx-panel"><div class="apx-line"><div><strong>Notifications</strong><p>Manage trading alerts and device permissions.</p></div><a class="apx-action" href="#notifications">Open ↗</a></div></section>'+(window.AstraUI?window.AstraUI.card(me,true):'')+'<section class="apx-panel"><h2>Execution policy</h2><div class="apx-line"><span>Basket target</span><strong>50 pips</strong></div><div class="apx-line"><span>Saved stop loss for new baskets</span><strong data-apx-saved-stop>'+esc(NATIVE_STOP_LOSS_NAMES[me.candidate.stopLoss]||'Not reported')+'</strong></div><div class="apx-line"><span>Pullback grade filter</span><strong data-apx-pullback-policy>'+esc(nativePullbackPolicy(me.candidate))+'</strong></div><div class="apx-line"><span>Position sizing</span><strong>Dynamic margin</strong></div><p class="apx-muted">Trading switches and the stop loss are on Home. With no stop loss, a full-margin basket can be liquidated by the broker.</p></section></div>';
 
   var s = me.settings || {};
   var adv = s.advanced || {};
@@ -1488,10 +1554,10 @@ function renderAdminLicenses(licenses,release){
   html += '</div>';
   var active=licenses.filter(function(l){return l.status==='ACTIVE';});
   html += '<div class="card release-card"><div class="release-head"><h3>Official Apex bot release</h3>'
-    +pill(release.available?'v'+release.version+' Published':'Awaiting compiled .ex5',release.available?'green':'amber')+'</div>'
+    +pill(release.available?'v'+release.version+(release.fallback?' · Previous approved':' Published'):'Awaiting compiled .ex5',release.available?'green':'amber')+'</div>'
     +'<p class="release-caption">Publish the actual MetaEditor-compiled bot to make it available for every active-license dashboard and for email delivery. Source files alone are not enough.</p>'
     +'<div class="field"><label>Compiled Apex file (.ex5)</label><input type="file" accept=".ex5,application/octet-stream" id="admin-release-file"></div>'
-    +'<label style="display:flex;align-items:flex-start;gap:10px;margin:14px 0;font-size:12px;color:var(--text-dim)"><input type="checkbox" style="width:auto;min-height:auto;margin-top:2px" id="admin-release-confirm">I compiled this exact v'+esc(release.version||'3.10.0')+' Apex source in MetaEditor, checked the version and confirmed the build has no compile errors.</label>'
+    +'<label style="display:flex;align-items:flex-start;gap:10px;margin:14px 0;font-size:12px;color:var(--text-dim)"><input type="checkbox" style="width:auto;min-height:auto;margin-top:2px" id="admin-release-confirm">I compiled this exact v'+esc(release.expectedVersion||release.version||'—')+' Apex source in MetaEditor, checked the version and confirmed the build has no compile errors.</label>'
     +'<button class="btn btn-primary" id="admin-publish-release">Publish Latest Apex .ex5</button>'
     +'<div class="admin-release-note" id="admin-release-status" role="status" style="margin-top:12px">'+(release.available?'Current SHA-256: '+esc(release.sha256):'No compiled bot is available for customers yet.')+'</div></div>';
   html += '<div class="card"><h3>Email Apex to a customer</h3>'
@@ -1513,7 +1579,7 @@ function renderAdminLicenses(licenses,release){
     try{
       var encoded=await new Promise(function(resolve,reject){var reader=new FileReader();reader.onload=function(){resolve(String(reader.result).split(',')[1]);};reader.onerror=function(){reject(new Error('Unable to read selected file'));};reader.readAsDataURL(file);});
       var reply=await adminApi('/api/admin/release',{method:'POST',body:{
-        version:release.version,fileBase64:encoded,confirmed:true
+        version:release.expectedVersion||release.version,fileBase64:encoded,confirmed:true
       }});
       status.textContent='Release published: v'+reply.release.version+'. Customer downloads are now available.';
       renderAdmin();

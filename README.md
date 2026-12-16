@@ -12,7 +12,11 @@ bash scripts/build-apex-v4-mac.sh
 ```
 
 The EX5, MetaEditor log, checksums, and editable source package are saved to
-Downloads. See the [Hostinger and license setup guide](docs/APEX_BOT_DISTRIBUTION.md#apex-v4-on-hostinger).
+Downloads. For customer installs, use a USD-denominated MT5 hedging account,
+install the approved EX5 in `MQL5/Experts`, and allow `https://apex.xaucloud.io`
+as a WebRequest origin. Attach it to your broker’s Gold chart, enter **License
+key**, and enable Algo Trading and **Enable Apex execution**. A saved dashboard
+setting is not an MT5 receipt. See the [Hostinger and license setup guide](docs/APEX_BOT_DISTRIBUTION.md#apex-v4-on-hostinger).
 
 ## Legacy EA reference
 
@@ -34,7 +38,7 @@ It is evaluated on the actual candle that satisfies the rejection predicate. No
 v3.8.9 BreakfastTiming or v3.9.0 FailedBreakout logic is active in the canonical EA.
 See `docs/APEX_V388_REPLAY_IMPROVEMENTS_2026-09-22.md`.
 
-## Canonical architecture
+## Legacy architecture
 
 - Main EA: `ea/XauCloud-Apex.mq5`
 - Versioned copy: `ea/XauCloud-Apex-v3.8.8-UnlimitedFromL3.mq5` (byte-identical)
@@ -52,7 +56,7 @@ re-derived simulated 1:200 capacity; L3+ = 100% of actual current Unlimited
 executable capacity. The rejection patch does not change sizing, pyramiding,
 SL, break-even, ratchet or exits.
 
-## MT5 setup
+## Legacy MT5 setup
 
 1. Compile **`ea/XauCloud-Apex.mq5`** and confirm MetaEditor reports 0 errors, 0 warnings.
 2. Allow WebRequest for **`https://xaucloud.io`**.

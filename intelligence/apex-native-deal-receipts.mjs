@@ -68,6 +68,21 @@ function normalizeReceipt(scope, raw, now) {
       ? { remainingPositionVolume: boundedNumber(raw.remainingPositionVolume, 'REMAINING_VOLUME', 0, 1e7) }
       : {}),
   };
+  if (raw.accountCurrency !== undefined) {
+    if (typeof raw.accountCurrency !== 'string' || !/^[A-Z0-9]{3,12}$/.test(raw.accountCurrency))
+      throw fail('INVALID_DEAL_ACCOUNT_CURRENCY');
+    receipt.accountCurrency = raw.accountCurrency;
+  }
+  if (raw.positionDealIds !== undefined) {
+    const ids = raw.positionDealIds;
+    if (receipt.entry !== 'CLOSE' || receipt.remainingPositionVolume !== 0 ||
+        !Array.isArray(ids) || ids.length < 2 || ids.length > 128)
+      throw fail('INVALID_DEAL_POSITION_CERTIFICATE');
+    const normalized = ids.map(id => positiveId(id, 'CERTIFICATE_TICKET'));
+    if (normalized[normalized.length - 1] !== dealId || new Set(normalized).size !== normalized.length)
+      throw fail('INVALID_DEAL_POSITION_CERTIFICATE');
+    receipt.positionDealIds = normalized;
+  }
   return receipt;
 }
 

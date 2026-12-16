@@ -8,7 +8,7 @@ import { eaVersion, generateApexV4119 } from '../scripts/build-apex-v4-119.mjs';
 // Run the actual generated reconciliation body with deterministic broker read
 // fixtures. Only MQL declarations and by-reference out-parameters are adapted.
 function driveReconciliation(e, fixture) {
-  const confirm=e.match(/void ApexConfirmPendingOutlook\(\)\n\{[\s\S]*?\n\}/)?.[0];
+  const confirm=e.match(/void ApexConfirmPendingEntry\(\)\n\{[\s\S]*?\n\}/)?.[0];
   const reconcile=e.match(/void ApexReconcileSendIntent\(\)\n\{[\s\S]*?\n\}/)?.[0];
   assert.ok(confirm&&reconcile);
   const translated=(confirm+'\n'+reconcile)
@@ -16,9 +16,10 @@ function driveReconciliation(e, fixture) {
     .replace('static ulong last=0;','let last=0;')
     .replace(/\bconst (?:ulong|int|bool) /g,'const ')
     .replace('ulong positionId=0;bool closed=false;','let { positionId, closed } = fixture;')
+    .replace(/\((?:long|datetime)\)(?=\w)/g,'')
     .replace('ApexOrderFillEvidence(apexSendOrder,positionId,closed)','fixture.filled');
   return Function('fixture',translated+'\n'+String.raw`
-    let {apexSendIntentAt,apexSendOrder,apexSendTag,apexPendingOutlookAt,apexLastOutlookAt,
+    let {apexSendIntentAt,apexSendOrder,apexSendTag,apexPendingOutlookAt,apexPendingPullbackAt,apexLastOutlookAt,apexBasketLastSignal,
       apexBasketFilled,apexBasketUncertain,apexRecoveryExitOnly,apexBasketClosing}=fixture.state;
     let reset=0,saves=0;
     const GetTickCount64=()=>2001, ApexBasketHasPending=()=>fixture.pending,
@@ -28,8 +29,8 @@ function driveReconciliation(e, fixture) {
       Print=()=>{},ApexBasketReset=()=>{reset++;apexBasketFilled=false;ApexBasketSave();},
       ApexBasketSave=()=>{saves++;return true;};
     ApexReconcileSendIntent();
-    return {apexSendIntentAt,apexSendOrder,apexSendTag,apexPendingOutlookAt,
-      apexLastOutlookAt,apexBasketFilled,apexBasketUncertain,apexRecoveryExitOnly,
+    return {apexSendIntentAt,apexSendOrder,apexSendTag,apexPendingOutlookAt,apexPendingPullbackAt,
+      apexLastOutlookAt,apexBasketLastSignal,apexBasketFilled,apexBasketUncertain,apexRecoveryExitOnly,
       apexBasketClosing,reset,saves};
   `)(fixture);
 }
@@ -37,7 +38,7 @@ function driveReconciliation(e, fixture) {
 function assertReconciliationCases(e) {
   const order=100;
   const state={apexSendIntentAt:1000,apexSendOrder:0,apexSendTag:'ab01ab02ab03',
-    apexPendingOutlookAt:900,apexLastOutlookAt:800,apexBasketFilled:false,
+    apexPendingOutlookAt:900,apexPendingPullbackAt:0,apexLastOutlookAt:800,apexBasketLastSignal:700,apexBasketFilled:false,
     apexBasketUncertain:true,apexRecoveryExitOnly:true,apexBasketClosing:false};
   const fixture={state,taggedOrder:order,reportOrder:order,positionId:14,positions:0};
   const unknown=driveReconciliation(e,fixture);
@@ -71,6 +72,29 @@ function assertReconciliationCases(e) {
   assert.equal(unrelated.apexLastOutlookAt,800);
   assert.equal(unrelated.apexSendIntentAt,1000);
   assert.equal(unrelated.apexBasketFilled,true);
+
+  const pullback={...fixture,state:{...state,apexPendingOutlookAt:0,apexPendingPullbackAt:901}};
+  const pendingPullback=driveReconciliation(e,{...pullback,pending:true});
+  assert.equal(pendingPullback.apexBasketLastSignal,700);
+  assert.equal(pendingPullback.apexPendingPullbackAt,901);
+  const retryPullback=driveReconciliation(e,{...pullback,state:pendingPullback,unfilled:true});
+  assert.equal(retryPullback.apexBasketLastSignal,700);
+  assert.equal(retryPullback.apexPendingPullbackAt,0);
+  assert.equal(retryPullback.apexSendIntentAt,0);
+  assert.equal(retryPullback.reset,1);
+  const laggedPullback=driveReconciliation(e,{...pullback,filled:true});
+  assert.equal(laggedPullback.apexBasketLastSignal,901);
+  assert.equal(laggedPullback.apexLastOutlookAt,800);
+  assert.equal(laggedPullback.apexPendingPullbackAt,0);
+  assert.equal(laggedPullback.apexSendIntentAt,1000);
+  const filledPullback=driveReconciliation(e,{...pullback,state:laggedPullback,filled:true,visible:true,positions:1});
+  assert.equal(filledPullback.apexBasketLastSignal,901);
+  assert.equal(filledPullback.apexSendIntentAt,0);
+  assert.equal(filledPullback.apexBasketFilled,true);
+  const closedPullback=driveReconciliation(e,{...pullback,filled:true,closed:true});
+  assert.equal(closedPullback.apexBasketLastSignal,901);
+  assert.equal(closedPullback.apexSendIntentAt,0);
+  assert.equal(closedPullback.reset,1);
 }
 
 test('Apex 4.119 is declared as a separate candidate', async () => {
@@ -110,18 +134,22 @@ test('pinned candidate integrates broker reconciliation, filters, control and re
     assert.ok(manage.indexOf('if(apexSendIntentAt<=0||StringLen(apexSendTag)!=12||!ApexBasketSave())')<manage.indexOf('PositionOpen('));
     assert.ok(manage.indexOf('ApexBasketClose();return;')<manage.indexOf('||apexBasketUncertain||apexSendIntentAt>0||apexRecoveryExitOnly'));
     assert.match(outlook,/ApexBasketStart\(side,anchor,"CANONICAL_STRONG_OUTLOOK:"\+parts\[1\],0,at\)/);
-    assert.doesNotMatch(outlook,/apexLastOutlookAt\s*=|ApexConfirmPendingOutlook/);
+    assert.doesNotMatch(outlook,/apexLastOutlookAt\s*=|ApexConfirmPendingEntry/);
     const reconcile=e.slice(e.indexOf('void ApexReconcileSendIntent()'),e.indexOf('void ApexBasketManage('));
-    assert.ok(reconcile.indexOf('if(ApexOrderDefinitelyUnfilled(apexSendOrder))')<reconcile.indexOf('ApexConfirmPendingOutlook();'));
+    assert.ok(reconcile.indexOf('if(ApexOrderDefinitelyUnfilled(apexSendOrder))')<reconcile.indexOf('ApexConfirmPendingEntry();'));
     assert.match(reconcile,/if\(positions==0\)\{ApexBasketReset\(\);return;\}/);
     assert.match(reconcile,/if\(!ApexOrderFillEvidence\(apexSendOrder,positionId,closed\)\)/);
     assert.match(reconcile,/if\(!positionVisible&&!closed\)/);
-    assert.match(manage,/ApexConfirmPendingOutlook\(\);\s+if\(apexSendIntentAt>0\)/);
+    assert.match(manage,/ApexConfirmPendingEntry\(\);\s+if\(apexSendIntentAt>0\)/);
     assert.match(manage,/\|\|apexBasketUncertain\|\|apexSendIntentAt>0/);
-    assert.match(e,/apexSendTag,apexPendingOutlookAt\)/);
+    assert.match(e,/apexSendTag,apexPendingOutlookAt,apexPendingPullbackAt\)/);
+    assert.match(e,/apexPendingPullbackAt=intentAt>0\?pendingPullbackAt:0/);
+    assert.match(candidate,/ApexBasketStart\(chosen\.side,entry,"NATIVE_XAUCLOUD_PULLBACK:"\+chosen.stage,chosen.episode\)/);
+    assert.doesNotMatch(candidate,/apexBasketLastSignal\s*=/);
     assert.match(e,/apexPendingOutlookAt=intentAt>0\?pendingOutlookAt:0/);
     const start=e.slice(e.indexOf('bool ApexBasketStart('),e.indexOf('string ApexBasketBarsJson()'));
     assert.ok(start.indexOf('apexPendingOutlookAt=outlookAt;')<start.indexOf('ApexBasketManage(pullbackEpisode);'));
+    assert.ok(start.indexOf('apexPendingPullbackAt=pullbackEpisode;')<start.indexOf('ApexBasketManage(pullbackEpisode);'));
     assert.match(outlook,/apexVersionedControl&&revision!=apexAppliedControlRevision/);
     assert.match(outlook,/if\(disarm\)\{apexDemoArmed=false;apexLastControlAck=0;\}/);
     assert.ok(outlook.includes('terminalInstanceId')&&outlook.includes('brokerServer')&&outlook.includes('controlRevisionSupport'));

@@ -17,11 +17,12 @@ test('canonical Outlook alert has stable id and does not claim a trade',()=>{
  assert.match(notificationForEvent(e).body,/not a broker fill/);
  assert.equal(nativeSignalAlert({...s,grade:'STANDARD'},id),null);
 });
-test('native mobile Alerts is persistent and inbox backed by authenticated route',async()=>{
+test('native mobile notification bell is persistent and inbox backed by authenticated route',async()=>{
  const html=await fs.readFile(new URL('../public/index.html',import.meta.url),'utf8');
  const server=await fs.readFile(new URL('../server.mjs',import.meta.url),'utf8');
  const js=await fs.readFile(new URL('../public/notifications-ui.js',import.meta.url),'utf8');
- assert.match(html,/\['dashboard','campaigns','ai','notifications','settings'\]/);
+ assert.match(html,/\['dashboard','campaigns','ai','history','settings'\]/);
+ assert.match(html,/id="shell-notifications"/);assert.match(html,/location.hash='#notifications'/);
  assert.match(html,/id="apex-notification-inbox"/);assert.match(js,/\/api\/notifications\/inbox/);
  assert.match(server,/\/api\/notifications\/inbox[^\n]+\n\s+const s=await notificationSession/);
 });

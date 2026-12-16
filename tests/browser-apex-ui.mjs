@@ -171,6 +171,8 @@ try{
   await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
   assert.deepEqual(await page.locator('#bottomnav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['dashboard','campaigns','ai','history','settings']);
   assert.deepEqual(await page.locator('#sidebar [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['dashboard','campaigns','ai','history','notifications','settings','account']);
+  await page.locator('#shell-notifications').click();
+  await page.getByRole('heading',{name:'Notifications',exact:true}).waitFor();
   await page.locator('[data-nav="history"]:visible').click();
   await page.getByRole('heading',{name:'History',exact:true}).waitFor();
   assert.equal(await page.locator('[data-nav="history"]:visible').getAttribute('aria-current'),'page');

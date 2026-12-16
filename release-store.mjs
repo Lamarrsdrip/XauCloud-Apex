@@ -95,11 +95,12 @@ export function createReleaseStore({ dataDir, expectedVersion, nativeRelease = f
   async function status() {
     const record = await activeRelease();
     return record ? {
-      available: true, version: record.version, expectedVersion: version, fallback: record.version !== version,
+      available: true, version: record.version,
+      ...(record.version !== version ? { expectedVersion: version, fallback: true } : {}),
       filename: publicFilename, sha256: record.sha256,
       sizeBytes: record.sizeBytes, publishedAt: record.publishedAt,
       downloadUrl: '/api/session/bot/download'
-    } : { available: false, version, expectedVersion: version, fallback: false, ...(nativeRelease ? {filename: publicFilename} : {}), reason: 'compiled_release_not_published' };
+    } : { available: false, version, ...(nativeRelease ? {filename: publicFilename} : {}), reason: 'compiled_release_not_published' };
   }
 
   async function publish({ version: incoming, fileBase64, confirmed }) {

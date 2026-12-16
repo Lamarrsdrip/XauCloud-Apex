@@ -276,10 +276,44 @@ string ApexCandidateGate(const ApexPullbackCandidate &candidate,const int h1Tren
 }
 `;
 
+const dealReporting=String.raw`void ApexReportDeals()
+{
+   if(ApexBasketTesterOnly()||!ApexControlFresh()||apexTerminalInstanceId==""||
+      !(bool)TerminalInfoInteger(TERMINAL_CONNECTED))return;
+   static ulong last=0;
+   const ulong now=GetTickCount64();
+   if(last>0&&now-last<15000)return;
+   last=now;
+   const long magic=InpApexBasketMagic;
+   const string deals=ApexDealsWire(magic);
+   if(deals=="[]")return;
+   const string payload="{\"license\":"+ApexDealQuote(InpApexNativeLicense)+
+      ",\"account\":"+ApexDealQuote((string)AccountInfoInteger(ACCOUNT_LOGIN))+
+      ",\"environment\":"+ApexDealQuote(ApexAccountEnvironment())+
+      ",\"terminalInstanceId\":"+ApexDealQuote(apexTerminalInstanceId)+
+      ",\"brokerServer\":"+ApexDealQuote(AccountInfoString(ACCOUNT_SERVER))+
+      ",\"symbol\":"+ApexDealQuote(_Symbol)+",\"magic\":"+ApexDealQuote((string)magic)+",\"deals\":"+deals+"}";
+   char data[],response[];string headers;
+   int used=StringToCharArray(payload,data,0,WHOLE_ARRAY,CP_UTF8);
+   if(used<=1)return;
+   ArrayResize(data,used-1);
+   // This endpoint can acknowledge receipts but cannot authorize trading.
+   const int status=WebRequest("POST","https://apex.xaucloud.io/api/apex/v4/native-deals",
+      "Content-Type: application/json\r\n",400,data,response,headers);
+   if(status==200)ApexDealsAcknowledge(headers,magic);
+}
+`;
+
 export function applyApexV4119(files) {
   let source = files['Apex-V4.mq5'].toString('utf8');
   let engine = files['Apex-V4-Engine.mqh'].toString('utf8');
+
   source = once(source, '#property version   "4.118"', '#property version   "4.119"');
+  if(!files['Apex4-DealReceipts.mqh'])throw Error('4.119 source requires the deal receipt include');
+  source = once(source, '   ApexBasketPoll();','   ApexBasketPoll();\n   ApexReportDeals();');
+  engine = once(engine, '#include <Trade/Trade.mqh>', '#include <Trade/Trade.mqh>\n#include "Apex4-DealReceipts.mqh"');
+  engine = once(engine, 'void ApexBasketReplayTick()',dealReporting + 'void ApexBasketReplayTick()');
+  engine = once(engine, ' if(!owned)return false;',' if(!owned)return false;\n if(!ApexBasketTesterOnly())ApexDealsCapture(deal,InpApexBasketMagic);');
   engine = once(engine, 'Print("Apex V4.118 | "', 'Print("Apex V4.119 | "');
   engine = once(engine, String.raw`\"eaVersion\":\"4.118\"}`, String.raw`\"eaVersion\":\"4.119\"}`);
 
@@ -389,6 +423,7 @@ export async function generateApexV4119(upstream, destination) {
       files[name]=await readFile(join(work,name));
       if(hash(files[name])!==digest)throw Error('4.118 source digest mismatch: '+name);
     }
+    files['Apex4-DealReceipts.mqh']=await readFile(new URL('../ea/Apex4-DealReceipts.mqh',import.meta.url));
     const candidate=applyApexV4119(files);
     for(const [name, bytes] of Object.entries(candidate)){
       const output=join(destination,name);await mkdir(dirname(output),{recursive:true});await writeFile(output,bytes);

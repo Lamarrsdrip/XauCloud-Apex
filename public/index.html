@@ -262,7 +262,7 @@ button{cursor:pointer}
 (function(){
 'use strict';
 
-var STATE = { me:null, page:'dashboard', pollTimer:null, adminToken:null, settingsTab:'setup', settingsExpanded:{}, refreshFailed:false, refreshEpoch:0, refreshPending:false, controlSaving:false, controlUncertain:false };
+var STATE = { me:null, page:'dashboard', pollTimer:null, adminToken:null, settingsTab:'setup', settingsExpanded:{}, refreshFailed:false, refreshRetry:null, refreshEpoch:0, refreshPending:false, controlSaving:false, controlUncertain:false };
 
 var NAV = [
   {id:'dashboard',label:'Overview'},
@@ -298,12 +298,12 @@ function openSettings(tab){
 // ---------- api ----------
 function api(path, opts){
   opts = opts || {};
-  var o = { method: opts.method||'GET', headers: Object.assign({}, opts.headers||{}), credentials:'same-origin', signal:opts.signal };
+  var o = { method: opts.method||'GET', headers: Object.assign({}, opts.headers||{}), credentials:'same-origin', cache:opts.cache, signal:opts.signal };
   if (opts.body !== undefined){ o.body = JSON.stringify(opts.body); o.headers['content-type']='application/json'; }
   return fetch(path, o).then(function(r){
     return r.text().then(function(t){
       var data = null; try{ data = t? JSON.parse(t): {}; }catch(e){ data = {}; }
-      if (!r.ok){ var err = new Error(data.error||('http_'+r.status)); err.status=r.status; err.data=data; throw err; }
+      if (!r.ok){ var err = new Error(data?.error||('http_'+r.status)); err.status=r.status; err.data=data; throw err; }
       return data;
     });
   });
@@ -359,7 +359,7 @@ function boot(){
   }
 
   // Normal Apex users authenticate with the license created by Admin.
-  api('/api/auth/me').then(function(me){
+  fetchSessionState().then(function(me){
     STATE.me = me;
     showApp();
     if (STATE.page!=='admin') startPolling();
@@ -371,6 +371,7 @@ function boot(){
 function showLogin(){
   document.getElementById('login').style.display='flex';
   document.getElementById('app-shell').style.display='none';
+  document.getElementById('main').replaceChildren();
   stopPolling();
 }
 function showApp(){
@@ -449,13 +450,23 @@ function refreshVisibleStatus(){
   opened.forEach(function(id){var x=document.getElementById(id);if(x){x.classList.add('open');var b=x.querySelector('[data-history-toggle]');if(b)b.setAttribute('aria-expanded','true');}});
   Array.from(main.querySelectorAll('details')).forEach(function(x,i){if(i<details.length)x.open=details[i];});
 }
+async function fetchSessionState(){
+  var controller=new AbortController();
+  var deadline=setTimeout(function(){controller.abort();},6500);
+  try{
+    var me=await api('/api/auth/me',{signal:controller.signal,cache:'no-store'});
+    if(!me?.license?.key||me.license.status!=='ACTIVE'||!me.mt5?.status)throw new Error('invalid_session_status');
+    return me;
+  }finally{clearTimeout(deadline);}
+}
 async function refreshMe(){
   if(STATE.refreshPending||STATE.controlSaving||!STATE.me)return;
+  clearTimeout(STATE.refreshRetry);STATE.refreshRetry=null;
   var epoch=STATE.refreshEpoch, license=STATE.me.license?.key;
   STATE.refreshPending=true;
   try{
-    var me=await api('/api/auth/me',{signal:AbortSignal.timeout(6500)});
-    if(epoch!==STATE.refreshEpoch || license!==STATE.me?.license?.key)return;
+    var me=await fetchSessionState();
+    if(epoch!==STATE.refreshEpoch || license!==STATE.me?.license?.key || license!==me.license.key)return;
     STATE.me=me;
     STATE.refreshFailed=false;
     STATE.controlUncertain=false;
@@ -463,6 +474,8 @@ async function refreshMe(){
   }catch(e){
     if(epoch!==STATE.refreshEpoch || !STATE.me || license!==STATE.me.license?.key)return;
     if(e.status===401){if(window.AstraUI&&window.AstraUI.resetChat)window.AstraUI.resetChat();STATE.me=null;stopPolling();showLogin();return;}
+    // Retry once promptly after a new failure, then let the normal poll recover.
+    if(!STATE.refreshFailed)STATE.refreshRetry=setTimeout(refreshMe,1500);
     STATE.refreshFailed=true;
     refreshVisibleStatus();
   }finally{STATE.refreshPending=false;}
@@ -472,7 +485,12 @@ function startPolling(){
   STATE.refreshFailed=false;STATE.controlUncertain=false;
   STATE.pollTimer=setInterval(refreshMe,8000);
 }
-function stopPolling(){ if (STATE.pollTimer) clearInterval(STATE.pollTimer); STATE.pollTimer=null; STATE.refreshEpoch++; }
+function stopPolling(){
+  clearInterval(STATE.pollTimer);clearTimeout(STATE.refreshRetry);
+  STATE.pollTimer=null;STATE.refreshRetry=null;STATE.refreshEpoch++;
+}
+window.addEventListener('online',function(){if(STATE.pollTimer)refreshMe();});
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.pollTimer)refreshMe();});
 
 // ---------- routing ----------
 window.addEventListener('hashchange', route);
@@ -513,7 +531,7 @@ function renderNav(){
 
 function renderStatusPills(){
   var me=STATE.me||{}, wrap=document.getElementById('status-pills');
-  if(STATE.refreshFailed){wrap.innerHTML=pill('Status unavailable · last update shown','amber');return;}
+  if(STATE.refreshFailed){wrap.innerHTML=pill(me.candidate?.mode==='APEX4_NATIVE_BASKET'?'Reconnecting dashboard':'Status unavailable · last update shown','amber');return;}
   var mt5=(me.mt5&&me.mt5.status)||'DISCONNECTED', connected=mt5==='CONNECTED';
   var control=me.control||{}, desired=control.desired||{}, applied=control.applied||{};
   var requested=desired.armed===true;
@@ -680,7 +698,7 @@ function nativePerformanceCard(perf){
  return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Recorded Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&Number.isFinite(p.asOf)?' · Updated '+esc(new Date(p.asOf).toISOString().slice(11,16))+' UTC':'')+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
 }
 function nativeConnectionNotice(me){
- if(STATE.refreshFailed)return '<div class="apx-offline" role="status"><span>Unable to refresh MT5. Live values are unavailable.</span></div>';
+ if(STATE.refreshFailed)return '<div class="apx-offline" role="status"><span>'+esc(nativeAccountSnapshot(me)?'Dashboard refresh interrupted. Showing the last MT5 report while reconnecting.':'Dashboard refresh interrupted. Retrying live status.')+'</span></div>';
  if(me.candidate?.fresh)return '';
  var known=me.mt5?.status==='STALE'||Boolean(me.license?.account)||Boolean(me.mt5?.lastSeen);
  if(known){
@@ -690,13 +708,22 @@ function nativeConnectionNotice(me){
  }
  return '<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>';
 }
+function nativeAccountSnapshot(me){
+ var a=me.account, bound=me.license?.account;
+ // Never carry a report over to a different account or revive a revoked session.
+ return me.license?.status==='ACTIVE'&&bound&&String(a?.account)===String(bound)
+  &&['LIVE','LAST_REPORTED'].includes(a?.observationStatus)&&Number.isFinite(Date.parse(a.asOf))
+  &&a.currency&&(Number.isFinite(a.equity)||Number.isFinite(a.balance))?a:null;
+}
 function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
- var lastReported=!live&&!STATE.refreshFailed&&a.observationStatus==='LAST_REPORTED';
- if(!live)b=lastReported?a:{};
- return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='CONNECTED'?'MT5 data delayed':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ var reported=!live?nativeAccountSnapshot(me):null;
+ var lastReported=Boolean(reported);
+ if(!live)b=reported||{};
+ var reportTime=lastReported?' · '+fmtDate(b.asOf):'';
+ return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Dashboard reconnecting':live?'MT5 connected':me.mt5?.status==='CONNECTED'?'MT5 data delayed':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
  +nativeConnectionNotice(me)
- +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">'+(lastReported?'Last reported account equity':'Account equity')+'</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc(live&&Number.isFinite(a.leverage)?'Broker leverage (reported): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc((live||lastReported)&&b.broker?b.broker:me.license?.account?'MT5 account '+me.license.account:'MT5')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(live?b.floatingPL:null,b.currency))+'</strong></div></div></section>'
+ +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">'+(lastReported?'Last reported account equity'+esc(reportTime):'Account equity')+'</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc((live||lastReported)&&Number.isFinite(a.leverage)?'Broker leverage ('+(lastReported?'last reported':'reported')+'): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc((live||lastReported)&&b.broker?b.broker:me.license?.account?'MT5 account '+me.license.account:'MT5')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(live?b.freeMargin:null,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(live?b.floatingPL:null,b.currency))+'</strong></div></div></section>'
  +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeDownload(release){
@@ -1444,12 +1471,16 @@ function wireSettings(me){
     api('/api/auth/login', {method:'POST', body:{license:key}}).then(function(){
       changeBtn.disabled=false; changeBtn.textContent='Switch license';
       toast('License changed');
-      return api('/api/auth/me');
+      stopPolling();
+      STATE.me=null;
+      return fetchSessionState();
     }).then(function(newMe){
       STATE.me = newMe;
+      startPolling();
       renderStatusPills();
       if (STATE.page==='settings'||STATE.page==='account') renderPage();
     }).catch(function(e){
+      if(!STATE.me){showLogin();return;}
       changeBtn.disabled=false; changeBtn.textContent='Switch license';
       errBox.textContent = licenseErrorMessage(e.message);
       errBox.style.display='block';

@@ -158,3 +158,9 @@ test('native performance shows verified receipt totals, exact currency, seven bi
  assert.match(missing,/currencies are missing or inconsistent/);
  assert.doesNotMatch(missing,/\+12\.50/);
 });
+
+test('native Apex keeps AI centered between Trades and History with notification access intact',()=>{
+ assert.match(html,/nativeV4\?\['dashboard','campaigns','ai','history','settings'\]\.map/);
+ assert.match(html,/id="shell-notifications"/);
+ assert.match(html,/location.hash='#notifications'/);
+});

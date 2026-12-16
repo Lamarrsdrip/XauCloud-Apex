@@ -32,7 +32,7 @@ function boundedNumber(value, field, min, max) {
   return Object.is(value, -0) ? 0 : value;
 }
 function symbol(value) {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9._#-]{1,40}$/.test(value))
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._#+-]{1,40}$/.test(value))
     throw fail('INVALID_DEAL_SYMBOL');
   return value;
 }

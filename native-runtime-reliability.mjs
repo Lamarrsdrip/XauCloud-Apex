@@ -67,21 +67,22 @@ export function nativeTerminalGrant({licenses,key,current,echo,account,allowAcqu
     {instanceId:echo.instanceId,brokerServer:echo.brokerServer,expiresAt:now+NATIVE_CONTROL_LEASE_MS}};
 }
 
-export function nativeControlReceipt(snapshot,revision,config,strategy,stopLoss) {
+export function nativeControlReceipt(snapshot,revision,config,strategy,stopLoss,virtualLeverage=0) {
   if(!snapshot?.controlRevisionSupported)return {supported:false,appliedRevision:null,inSync:false,
-    armedInSync:false,strategyInSync:false,stopLossInSync:false};
+    armedInSync:false,strategyInSync:false,stopLossInSync:false,virtualLeverageInSync:false};
   const appliedRevision=Number.isSafeInteger(snapshot.controlRevision)?snapshot.controlRevision:null;
   const exact=revision>0&&appliedRevision===revision;
   const armedInSync=exact&&snapshot.terminalArmed===(config.armed===true);
   const strategyInSync=exact&&snapshot.strategy===strategy;
   const stopLossInSync=exact&&snapshot.stopLossControl===true&&snapshot.stopLossMode===stopLoss;
-  return {supported:true,appliedRevision,inSync:armedInSync&&strategyInSync&&stopLossInSync,
+  const virtualLeverageInSync=exact&&(snapshot.virtualLeverageControl===true?snapshot.virtualLeverage===virtualLeverage:virtualLeverage===0);
+  return {supported:true,appliedRevision,inSync:armedInSync&&strategyInSync&&stopLossInSync&&virtualLeverageInSync,virtualLeverageInSync,
     armedInSync,strategyInSync,stopLossInSync};
 }
 
 export function nativeReportScope(input) {
   const symbol=safeStr(input?.symbol,40);
   const magic=String(input?.magic??"");
-  if(!/^[A-Za-z0-9_.#-]{1,40}$/.test(symbol)||!/^[1-9][0-9]{0,19}$/.test(magic))return null;
+  if(!/^[A-Za-z0-9_.#+-]{1,40}$/.test(symbol)||!/^[1-9][0-9]{0,19}$/.test(magic))return null;
   return {symbol,magic};
 }

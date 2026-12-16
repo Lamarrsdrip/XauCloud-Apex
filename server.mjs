@@ -18,6 +18,9 @@ import { explainNativeMarket } from './intelligence/apex4-market-analysis.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const MANIFEST=JSON.parse(fsSync.readFileSync(path.join(__dirname,'version.json'),'utf8'));
+// Verify what Hostinger actually loaded, including the modules that own native control and receipt delivery.
+const RUNTIME_SOURCE_SHA256=['server.mjs','native-runtime-reliability.mjs','intelligence/apex-native-deal-receipts.mjs']
+  .reduce((h,file)=>h.update(file+'\n').update(fsSync.readFileSync(path.join(__dirname,file))),crypto.createHash('sha256')).digest('hex');
 const CONFIG_SCHEMA=Number(MANIFEST.configSchema||2);
 const PORT=Number(process.env.PORT||8787);
 const IS_PRODUCTION=process.env.NODE_ENV==='production';
@@ -1427,7 +1430,7 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-control-receipts-20261216',link:'command-center-style',
+        dashboardRevision:'v4-native-reliability-20261216',runtimeSourceSha256:RUNTIME_SOURCE_SHA256,link:'command-center-style',
         publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
     }
 

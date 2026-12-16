@@ -16,7 +16,7 @@ function browserFunctions(){
   const targets = new Map();
   const context={
     window:{addEventListener(){},AstraUI:{card:()=>'<div id="astra-control">Astra controls</div>'}},
-    document:{getElementById(id){if(!targets.has(id))targets.set(id,{innerHTML:'',style:{},addEventListener(){},setAttribute(){}});return targets.get(id);},querySelectorAll(){return [];}},
+    document:{addEventListener(){},getElementById(id){if(!targets.has(id))targets.set(id,{innerHTML:'',style:{},addEventListener(){},setAttribute(){}});return targets.get(id);},querySelectorAll(){return [];}},
     location:{hash:''},console,
     setTimeout(){},clearTimeout(){},setInterval(){},clearInterval(){}
   };

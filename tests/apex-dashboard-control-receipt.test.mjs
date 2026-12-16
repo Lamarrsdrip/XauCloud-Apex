@@ -14,7 +14,7 @@ function harness(){
   const me={license:{key:'test'},control:{desired:{armed:false},receipt:{supported:true,inSync:true}},candidate:{fresh:true,status:'DISARMED',mode:'APEX4_NATIVE_BASKET',strategy:'BOTH',stopLoss:'SL100',basket:{strongPullbacksOnly:false}}};
   const ctx=vm.createContext({
     STATE:{me,page:'dashboard',refreshEpoch:0},
-    AbortSignal,document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{},esc:String,
+    AbortSignal,AbortController,setTimeout:()=>1,clearTimeout:()=>{},document:{getElementById:()=>null,querySelectorAll:()=>[]},window:{},esc:String,
     renderStatusPills(){},renderPage(){},nativeSwitch(){return '';},toast:(...args)=>messages.push(args),
     api:async(path)=>{calls.push(path);if(path==='/api/auth/me')throw new Error('network');return {ok:true,commandRevision:4};}
   });
@@ -22,7 +22,7 @@ function harness(){
     section('function nativeStrategyControls','function nativeBasketCard')+
     section('function nativeDownload','function nativeSetup'),ctx);
   // Refresh failure is independent of POST outcome.
-  vm.runInContext(section('async function refreshMe','function startPolling'),ctx);
+  vm.runInContext(section('async function fetchSessionState','function startPolling'),ctx);
   ctx.refreshVisibleStatus=()=>{};
   return {ctx,me,calls,messages};
 }

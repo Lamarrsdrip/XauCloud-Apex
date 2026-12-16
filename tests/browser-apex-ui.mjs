@@ -7,7 +7,7 @@ const chart=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const recommendation='**SELL — Bearish pullback**\n\n**Entry:** 3654.20\nStop loss: 3658.50\nTP1: 3650.00\nTP2: 3646.00\nTP3: 3640.00\n\n**Reason:** Bearish structure is intact.';
 const sample={dataAvailable:true,license:{key:'TEST-LICENSE',status:'ACTIVE',account:'123'},account:{balance:1000,equity:1010,freeMargin:800,currency:'USD',broker:'Demo'},mt5:{status:'CONNECTED'},control:{desired:{armed:true},applied:{inSync:true}},astra:{hasKey:true,enabled:true,status:'ASTRA_READY'},history:[],recentHuman:[]};
 try{
- for(const size of [{width:390,height:844},{width:1366,height:900}]){
+ for(const size of [{width:390,height:844},{width:360,height:800},{width:1366,height:900}]){
   let dashboard=sample;
   let savedChat={id:savedChatId,title:'Gold pullback notes',updatedAt:'2026-11-28T15:04:00Z',messages:[{role:'user',text:'What happened at the sweep?',image:true},{role:'assistant',text:'The archived setup reversed after the sweep.'}]};
   const sent=[];
@@ -56,6 +56,7 @@ try{
   await page.goto('https://apex.test/');
   await page.getByRole('heading',{name:'Command center'}).waitFor();
   await page.locator('.desk-account-strip').waitFor();
+  assert.deepEqual(await page.locator('#bottomnav [data-nav] > span:last-child').allTextContents(),['Home','Trades','AI','History','Settings']);
   assert.equal(await page.locator('.desk-secondary').count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-overview-'+size.width+'.png'});
@@ -139,7 +140,11 @@ try{
   await page.getByText('No saved conversations',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await page.getByText('Ask about Gold, a pullback setup, or a trading chart.',{exact:true}).waitFor();
-  await page.locator('[data-nav="lab"]:visible').click();
+  if(mobile){
+    await page.locator('[data-nav="history"]:visible').click();
+    await page.locator('#history-insights-link').click();
+    await page.getByRole('link',{name:'Research Lab ↗'}).click();
+  }else await page.locator('[data-nav="lab"]:visible').click();
   await page.getByRole('heading',{name:'Strategy Research Lab'}).waitFor();
   await page.getByRole('button',{name:'New episode'}).click();
   await page.getByRole('button',{name:'Pattern engine'}).click();

@@ -584,3 +584,5 @@ body:has(.main[data-page="ai"] .apex-ai-chat){overflow:hidden}
 .apx-dashboard .apx-line select{min-height:42px;max-width:48%;border-radius:10px}
 .apx-dashboard .apx-line p{max-width:330px;font-size:12px}
 @media(max-width:640px){.apx-work.apx-dashboard{gap:12px}.apx-dashboard .apx-panel{padding:15px;border-radius:16px}.apx-pnl-grid{gap:8px}.apx-pnl-metric{padding:10px}.apx-pnl-bars{gap:5px}.apx-pnl-track{height:86px}.apx-dashboard .apx-line{gap:8px}}
+
+.apx-hero-sub{font-size:11px;color:#b5c1ce;margin-top:7px;font-variant-numeric:tabular-nums}

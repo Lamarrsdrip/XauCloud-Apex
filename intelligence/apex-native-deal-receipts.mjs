@@ -1,0 +1,215 @@
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const MAX_BATCH = 20;
+const UINT64_MAX = 18_446_744_073_709_551_615n;
+const EARLIEST_TRADE_MS = Date.UTC(2000, 0, 1);
+const CLOCK_SKEW_MS = 120_000;
+const fileId = /^[a-f0-9]{64}$/;
+const sha = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+
+function fail(message, status = 400) {
+  return Object.assign(new Error(message), { httpStatus: status });
+}
+function positiveId(value, field) {
+  // Never parse a ticket as Number: MT5's integer can exceed 2^53.
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) > UINT64_MAX)
+    throw fail('INVALID_DEAL_' + field);
+  return value;
+}
+function boundedNumber(value, field, min, max) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
+    throw fail('INVALID_DEAL_' + field);
+  return Object.is(value, -0) ? 0 : value;
+}
+function symbol(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9._#-]{1,40}$/.test(value))
+    throw fail('INVALID_DEAL_SYMBOL');
+  return value;
+}
+function normalizeScope(scope) {
+  if (!scope || typeof scope.license !== 'string' || !scope.license.trim() || scope.license.length > 160)
+    throw fail('INVALID_DEAL_SCOPE');
+  const brokerServer = typeof scope.brokerServer === 'string' ? scope.brokerServer.trim().toLowerCase() : '';
+  if (!brokerServer || brokerServer.length > 120 || /[\x00-\x1f\x7f]/.test(brokerServer))
+    throw fail('INVALID_DEAL_SERVER');
+  return {
+    scopeId: sha([scope.license.trim().toUpperCase(), brokerServer, positiveId(scope.account, 'ACCOUNT'), symbol(scope.symbol), positiveId(scope.magic, 'MAGIC')]),
+    account: scope.account, brokerServer, symbol: symbol(scope.symbol), magic: positiveId(scope.magic, 'MAGIC'),
+  };
+}
+function normalizeReceipt(scope, raw, now) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw fail('INVALID_DEAL_RECEIPT');
+  const dealId = positiveId(raw.dealId, 'ID');
+  const positionId = positiveId(raw.positionId, 'POSITION');
+  if (symbol(raw.symbol) !== scope.symbol || positiveId(raw.magic, 'MAGIC') !== scope.magic)
+    throw fail('DEAL_SCOPE_MISMATCH', 403);
+  if (!['OPEN','CLOSE'].includes(raw.entry) || !['BUY','SELL'].includes(raw.side))
+    throw fail('INVALID_DEAL_KIND');
+  const occurredAtMs = boundedNumber(raw.occurredAtMs, 'TIME', EARLIEST_TRADE_MS, now + CLOCK_SKEW_MS);
+  if (!Number.isSafeInteger(occurredAtMs)) throw fail('INVALID_DEAL_TIME');
+  const receipt = {
+    eventId: sha(['APEX_NATIVE_DEAL_V1', scope.brokerServer, scope.account, dealId]),
+    source: 'APEX_NATIVE_DEAL_V1',
+    brokerServer: scope.brokerServer, account: scope.account, symbol: scope.symbol, magic: scope.magic,
+    dealId, positionId, entry: raw.entry, side: raw.side,
+    occurredAtMs,
+    price: boundedNumber(raw.price, 'PRICE', Number.MIN_VALUE, 1e9),
+    volume: boundedNumber(raw.volume, 'VOLUME', Number.MIN_VALUE, 1e7),
+    profit: boundedNumber(raw.profit, 'PROFIT', -1e12, 1e12),
+    commission: boundedNumber(raw.commission, 'COMMISSION', -1e12, 1e12),
+    swap: boundedNumber(raw.swap, 'SWAP', -1e12, 1e12),
+    fee: boundedNumber(raw.fee, 'FEE', -1e12, 1e12),
+    ...(raw.remainingPositionVolume !== undefined
+      ? { remainingPositionVolume: boundedNumber(raw.remainingPositionVolume, 'REMAINING_VOLUME', 0, 1e7) }
+      : {}),
+  };
+  return receipt;
+}
+
+async function readJson(file) {
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (e) { if (e?.code === 'ENOENT') return null; throw e; }
+}
+
+async function syncDir(directory) {
+  const handle = await fs.open(directory, 'r');
+  try { await handle.sync(); }
+  finally { await handle.close(); }
+}
+
+// A complete fsynced file is linked atomically and exclusively. This does not
+// overwrite a different receipt after concurrent arrivals or process restarts.
+async function createExclusive(file, bytes) {
+  const dir = path.dirname(file);
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const temp = path.join(dir, '.' + randomUUID() + '.tmp');
+  try {
+    const handle = await fs.open(temp, 'wx', 0o600);
+    try { await handle.writeFile(bytes); await handle.sync(); }
+    finally { await handle.close(); }
+    try { await fs.link(temp, file); }
+    catch (e) { if (e?.code !== 'EEXIST') throw e; await syncDir(dir); return false; }
+    await syncDir(dir);
+    return true;
+  } finally {
+    await fs.unlink(temp).catch(e => { if (e?.code !== 'ENOENT') throw e; });
+  }
+}
+
+/**
+ * The server must pass an independently authorized, current account + symbol +
+ * magic scope, not values copied blindly from the submitted receipt. Receipts
+ * are trusted-terminal attestations; no executable order is accepted here.
+ *
+ * record() returns a durable LOCAL acknowledgement, not journal/X delivery.
+ * drain() requires canonical acceptance with a matching event ID. The receiver
+ * must durably deduplicate that ID, including when the sender loses a reply.
+ * Files contain no licence secret. A server-owned worker resolves the current
+ * scope from the existing authenticated account/terminal control state.
+ */
+export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
+  if (!dataDir) throw new TypeError('native receipt dataDir required');
+  const root = path.join(dataDir, 'apex-native-deals');
+  const draining = new Set();
+  const dirFor = scope => path.join(root, scope.scopeId);
+
+  function verifiedReceipt(scope, item, id) {
+    const parsed = normalizeReceipt(scope, item, clock());
+    if (parsed.eventId !== id || !same(parsed, item)) throw fail('NATIVE_DEAL_RECEIPT_CORRUPT', 500);
+    return parsed;
+  }
+
+  async function record(authScope, batch) {
+    const scope = normalizeScope(authScope);
+    if (!Array.isArray(batch) || !batch.length || batch.length > MAX_BATCH) throw fail('INVALID_DEAL_BATCH');
+    const byId = new Map();
+    for (const raw of batch) {
+      const item = normalizeReceipt(scope, raw, clock());
+      const prior = byId.get(item.eventId);
+      if (prior && !same(prior, item)) throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
+      byId.set(item.eventId, item);
+    }
+    const saved = [];
+    for (const receipt of byId.values()) {
+      const base = path.join(dirFor(scope), receipt.eventId);
+      // Accepted marker contains the immutable receipt too, enabling conflict
+      // detection without re-enqueuing a delivered duplicate.
+      const delivered = await readJson(base + '.delivered.json');
+      if (delivered) {
+        if (!same(verifiedReceipt(scope, delivered.receipt, receipt.eventId), receipt))
+          throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
+      } else {
+        const pending = base + '.pending.json';
+        if (!await createExclusive(pending, JSON.stringify(receipt))) {
+          const existing = await readJson(pending) || (await readJson(base + '.delivered.json'))?.receipt;
+          if (!existing) throw fail('NATIVE_DEAL_RECEIPT_RETRY', 503);
+          if (!same(verifiedReceipt(scope, existing, receipt.eventId), receipt))
+            throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
+        }
+      }
+      saved.push({ dealId: receipt.dealId, eventId: receipt.eventId });
+    }
+    return { status: 'PERSISTED', receipts: saved };
+  }
+
+  async function drain(authScope, publish, { max = MAX_BATCH } = {}) {
+    const scope = normalizeScope(authScope);
+    if (typeof publish !== 'function') throw new TypeError('native receipt publish callback required');
+    const limit = Number.isSafeInteger(max) ? Math.min(Math.max(max, 1), 100) : MAX_BATCH;
+    if (draining.has(scope.scopeId)) return { status: 'BUSY', delivered: 0, failed: 0, deferred: 0 };
+    draining.add(scope.scopeId);
+    const dir = dirFor(scope);
+    let delivered = 0, failed = 0, deferred = 0;
+    try {
+      let files;
+      try { files = await fs.readdir(dir); }
+      catch (e) { if (e?.code !== 'ENOENT') throw e; files = []; }
+      const candidates = [];
+      for (const file of files) {
+        if (!file.endsWith('.pending.json')) continue;
+        const id = file.slice(0, -'.pending.json'.length);
+        if (!fileId.test(id)) continue;
+        const pending = path.join(dir, file);
+        let item;
+        try { item = await readJson(pending); }
+        catch { failed++; continue; }
+        if (item) {
+          try { candidates.push({ receipt: verifiedReceipt(scope, item, id), pending, id }); }
+          catch { failed++; }
+        }
+      }
+      // Recover oldest first, then deterministic order for coincident ticks.
+      candidates.sort((a,b) => a.receipt.occurredAtMs - b.receipt.occurredAtMs
+        || (BigInt(a.receipt.dealId) < BigInt(b.receipt.dealId) ? -1 : 1));
+      const blockedPositions = new Set();
+      for (const { receipt, pending, id } of candidates.slice(0, limit)) {
+        if (blockedPositions.has(receipt.positionId)) { deferred++; continue; }
+        const accepted = path.join(dir, id + '.delivered.json');
+        try {
+          const already = await readJson(accepted);
+          if (already) {
+            if (!same(verifiedReceipt(scope, already.receipt, id), receipt))
+              throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
+          } else {
+            const response = await publish(receipt, { idempotencyKey: id });
+            if (response?.accepted !== true || response.eventId !== id) {
+              failed++;
+              blockedPositions.add(receipt.positionId);
+              continue;
+            }
+            await createExclusive(accepted, JSON.stringify({ receipt, deliveredAtMs: clock() }));
+          }
+          await fs.unlink(pending).catch(e => { if (e?.code !== 'ENOENT') throw e; });
+          delivered++;
+        } catch { failed++; blockedPositions.add(receipt.positionId); }
+      }
+      deferred += Math.max(0, candidates.length - limit);
+      return { status: failed ? 'RETRY_NEEDED' : 'OK', delivered, failed, deferred };
+    } finally { draining.delete(scope.scopeId); }
+  }
+
+  return { record, drain };
+}

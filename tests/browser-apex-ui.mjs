@@ -225,7 +225,7 @@ try{
   // Reproduce the delayed native snapshot on an already-bound account.
   dashboard={...dashboard,candidate:{...dashboard.candidate,fresh:false,basket:null},
     mt5:{status:'STALE',lastSeen:new Date(perfNow).toISOString()},
-    account:{...dashboard.account,observationStatus:'LAST_REPORTED',asOf:new Date(perfNow).toISOString(),equity:201.36,balance:201.47,currency:'UST',freeMargin:null}};
+    account:{...dashboard.account,observationStatus:'LAST_REPORTED',account:dashboard.license.account,asOf:new Date(perfNow).toISOString(),equity:201.36,balance:201.47,currency:'UST',freeMargin:null}};
   await page.goto('https://apex.test/');
   await page.getByText('Last reported account equity',{exact:true}).waitFor();
   assert.equal(await page.locator('.apx-account-hero .apx-number').innerText(),'201.36 UST');

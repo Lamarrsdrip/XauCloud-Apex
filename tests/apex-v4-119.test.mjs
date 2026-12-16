@@ -52,6 +52,10 @@ test('pinned candidate integrates broker reconciliation, filters, control and re
     assert.ok(candidate.indexOf('string buyBlock=ApexCandidateGate(')<candidate.indexOf('if(buyBlock==""&&(sellBlock!=""||buy.score>sell.score))'));
     assert.ok(candidate.indexOf('string sellBlock=ApexCandidateGate(')<candidate.indexOf('if(buyBlock==""&&(sellBlock!=""||buy.score>sell.score))'));
     assert.match(candidate,/ApexRememberRejectedCandidate\(sell,sellBlock\)/);
+    assert.match(e,/n!=before-after\|\|r\[0\]\.time!=firstBar\|\|r\[n-1\]\.time!=lastBar/);
+    assert.match(e,/if\(!ApexAsiaRange\(utcNow,brokerOffsetSec,asiaHigh,asiaLow\)\)return "WAITING_ASIA_HISTORY"/);
+    const terminalDecisions=e.slice(e.indexOf('bool ApexRememberRejectedCandidate('),e.indexOf('string ApexCandidateGate('));
+    assert.doesNotMatch(terminalDecisions,/WAITING_ASIA_HISTORY/);
   } finally {
     await rm(work,{recursive:true,force:true});
   }

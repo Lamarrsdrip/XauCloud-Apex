@@ -205,7 +205,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-native-overview-'+size.width+'.png'});
   await page.locator('[data-nav="settings"]:visible').click();
-  await page.getByRole('heading',{name:'Connect MT5',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'MT5 connection',exact:true}).waitFor();
   assert.equal(await page.locator('#apx-copy-license').count(),1);
   const download=page.getByRole('link',{name:'Download Apex-V4.ex5',exact:true});
   assert.equal(await download.getAttribute('href'),'/api/session/bot/download');

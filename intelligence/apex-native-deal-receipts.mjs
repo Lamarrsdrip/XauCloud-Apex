@@ -387,7 +387,8 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
     if(!windows[1].deals)return {...base,status:'NO_RECENT_RECEIPTS'};
     if(missingCurrency||currencies.size!==1)return {...base,status:'CURRENCY_UNVERIFIED'};
     return {...base,status:'RECORDED',currency:[...currencies][0],
-      day:windows[0],week:windows[1],daily:bins};
+      day:windows[0].deals?windows[0]:{...windows[0],net:null},week:windows[1],
+      daily:bins.map(bin=>bin.deals?bin:{...bin,net:null})};
   }
   async function performance(authScope){
     const scope=normalizeScope(authScope),now=clock();

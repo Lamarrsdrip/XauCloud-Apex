@@ -218,3 +218,15 @@ test('performance does not silently combine currencies',async t=>{
  await store.record(a,[row({accountCurrency:'USD'}),row({dealId:'9007199254740994',accountCurrency:'UST'})]);
  assert.equal((await store.performance(a)).status,'CURRENCY_UNVERIFIED');
 });
+
+test('an empty 24-hour period is unavailable, distinct from a recorded zero',async t=>{
+ const {create}=await setup(t);
+ const store=create(), day=86400000;
+ await store.record(a,[row({accountCurrency:'USD',occurredAtMs:now-6*day,profit:1,commission:-1})]);
+ const p=await store.performance(a);
+ assert.equal(p.status,'RECORDED');
+ assert.equal(p.day.deals,0);assert.equal(p.day.net,null);
+ assert.equal(p.daily[6].net,null);
+ assert.equal(p.week.deals,1);assert.equal(p.week.net,0);
+ assert.equal(p.daily.find(bin=>bin.deals===1).net,0);
+});

@@ -667,16 +667,16 @@ function apexRecordedMoney(value,currency){
 function nativePerformanceCard(perf){
  var p=perf||{},ok=p.status==='RECORDED',currency=p.currency;
  var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':'Performance data unavailable.';
- function metric(label,w){var v=ok?w?.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(ok?(w.deals+' deals · '+w.closes+' exits'):'Awaiting data')+'</small></div>';}
+ function metric(label,w){var recorded=ok&&w?.deals>0,v=recorded?w.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(recorded?(w.deals+' recorded deals · '+w.closes+' exits'):ok?'No deals recorded · coverage unverified':'Awaiting data')+'</small></div>';}
  var chart='';
  if(ok&&Array.isArray(p.daily)&&p.daily.length===7){
-   var max=Math.max(0.01,...p.daily.map(function(d){return Math.abs(d.net);}));
+   var max=Math.max(0.01,...p.daily.map(function(d){return Math.abs(d.net??0);}));
    chart='<div class="apx-pnl-chart" aria-label="Net P/L in seven rolling 24-hour periods"><div class="apx-pnl-axis"><span>Net P/L</span><span>'+esc(currency)+'</span></div><div class="apx-pnl-bars">'+p.daily.map(function(d,i){
-     var h=Math.max(d.net===0?0:3,Math.round(Math.abs(d.net)/max*46)),label=new Date(d.start).toISOString().slice(5,10);
-     return '<div class="apx-pnl-col" title="'+esc(label+' UTC · '+apexRecordedMoney(d.net,currency))+'"><div class="apx-pnl-track"><i class="'+(d.net<0?'loss':'gain')+'" style="height:'+h+'%;'+(d.net<0?'top:50%':'bottom:50%')+'"></i></div><small>'+esc(i===6?'24h':label)+'</small></div>';
+     var recorded=d.deals>0,h=recorded?Math.max(d.net===0?0:3,Math.round(Math.abs(d.net)/max*46)):0,label=new Date(d.start).toISOString().slice(5,10);
+     return '<div class="apx-pnl-col" title="'+esc(label+' UTC · '+(recorded?apexRecordedMoney(d.net,currency):'No deals recorded; P/L unavailable'))+'"><div class="apx-pnl-track"><i class="'+(d.net<0?'loss':'gain')+'" style="height:'+h+'%;'+(d.net<0?'top:50%':'bottom:50%')+'"></i></div><small>'+esc((i===6?'24h':label)+(recorded?'':' · —'))+'</small></div>';
    }).join('')+'</div></div>';
  }
- return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&Number.isFinite(p.asOf)?' · Updated '+esc(new Date(p.asOf).toISOString().slice(11,16))+' UTC':'')+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
+ return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Recorded Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&Number.isFinite(p.asOf)?' · Updated '+esc(new Date(p.asOf).toISOString().slice(11,16))+' UTC':'')+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
 }
 function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;

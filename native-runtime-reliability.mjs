@@ -68,10 +68,15 @@ export function nativeTerminalGrant({licenses,key,current,echo,account,allowAcqu
 }
 
 export function nativeControlReceipt(snapshot,revision,config,strategy,stopLoss) {
-  if(!snapshot?.controlRevisionSupported)return {supported:false,appliedRevision:null,inSync:false};
+  if(!snapshot?.controlRevisionSupported)return {supported:false,appliedRevision:null,inSync:false,
+    armedInSync:false,strategyInSync:false,stopLossInSync:false};
   const appliedRevision=Number.isSafeInteger(snapshot.controlRevision)?snapshot.controlRevision:null;
-  return {supported:true,appliedRevision,inSync:revision>0&&appliedRevision===revision&&snapshot.terminalArmed===(config.armed===true)&&
-    (config.armed!==true||(snapshot.strategy===strategy&&(!snapshot.stopLossControl||snapshot.stopLossMode===stopLoss)))};
+  const exact=revision>0&&appliedRevision===revision;
+  const armedInSync=exact&&snapshot.terminalArmed===(config.armed===true);
+  const strategyInSync=exact&&snapshot.strategy===strategy;
+  const stopLossInSync=exact&&snapshot.stopLossControl===true&&snapshot.stopLossMode===stopLoss;
+  return {supported:true,appliedRevision,inSync:armedInSync&&strategyInSync&&stopLossInSync,
+    armedInSync,strategyInSync,stopLossInSync};
 }
 
 export function nativeReportScope(input) {

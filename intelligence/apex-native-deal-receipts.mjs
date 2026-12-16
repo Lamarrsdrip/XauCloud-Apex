@@ -9,6 +9,12 @@ const CLOCK_SKEW_MS = 120_000;
 const fileId = /^[a-f0-9]{64}$/;
 const sha = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+const knownEnvironment = value => ['LIVE','DEMO','TESTER','REPLAY'].includes(value) ? value : undefined;
+function sameReceipt(a,b) {
+  // An old durable receipt without provenance must never be upgraded during replay.
+  const {environment:aEnv,...aBody}=a, {environment:bEnv,...bBody}=b;
+  return (!aEnv||!bEnv||aEnv===bEnv)&&same(aBody,bBody);
+}
 export const nativeDealLicenseDigest = license => sha(['APEX_NATIVE_LICENSE_V1', String(license).trim().toUpperCase()]);
 
 function fail(message, status = 400) {
@@ -42,7 +48,7 @@ function normalizeScope(scope) {
     account: scope.account, brokerServer, symbol: symbol(scope.symbol), magic: positiveId(scope.magic, 'MAGIC'),
   };
 }
-function normalizeReceipt(scope, raw, now) {
+function normalizeReceipt(scope, raw, now, attestedEnvironment) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw fail('INVALID_DEAL_RECEIPT');
   const dealId = positiveId(raw.dealId, 'ID');
   const positionId = positiveId(raw.positionId, 'POSITION');
@@ -83,6 +89,7 @@ function normalizeReceipt(scope, raw, now) {
       throw fail('INVALID_DEAL_POSITION_CERTIFICATE');
     receipt.positionDealIds = normalized;
   }
+  if (knownEnvironment(attestedEnvironment)) receipt.environment=attestedEnvironment;
   return receipt;
 }
 
@@ -135,7 +142,7 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
   const dirFor = scope => path.join(root, scope.scopeId);
 
   function verifiedReceipt(scope, item, id) {
-    const parsed = normalizeReceipt(scope, item, clock());
+    const parsed = normalizeReceipt(scope, item, clock(), item.environment);
     if (parsed.eventId !== id || !same(parsed, item)) throw fail('NATIVE_DEAL_RECEIPT_CORRUPT', 500);
     return parsed;
   }
@@ -145,7 +152,7 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
     if (!Array.isArray(batch) || !batch.length || batch.length > MAX_BATCH) throw fail('INVALID_DEAL_BATCH');
     const byId = new Map();
     for (const raw of batch) {
-      const item = normalizeReceipt(scope, raw, clock());
+      const item = normalizeReceipt(scope, raw, clock(), authScope.environment);
       const prior = byId.get(item.eventId);
       if (prior && !same(prior, item)) throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
       byId.set(item.eventId, item);
@@ -161,14 +168,14 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
       // detection without re-enqueuing a delivered duplicate.
       const delivered = await readJson(base + '.delivered.json');
       if (delivered) {
-        if (!same(verifiedReceipt(scope, delivered.receipt, receipt.eventId), receipt))
+        if (!sameReceipt(verifiedReceipt(scope, delivered.receipt, receipt.eventId), receipt))
           throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
       } else {
         const pending = base + '.pending.json';
         if (!await createExclusive(pending, JSON.stringify(receipt))) {
           const existing = await readJson(pending) || (await readJson(base + '.delivered.json'))?.receipt;
           if (!existing) throw fail('NATIVE_DEAL_RECEIPT_RETRY', 503);
-          if (!same(verifiedReceipt(scope, existing, receipt.eventId), receipt))
+          if (!sameReceipt(verifiedReceipt(scope, existing, receipt.eventId), receipt))
             throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
         }
       }
@@ -207,8 +214,10 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
       candidates.sort((a,b) => a.receipt.occurredAtMs - b.receipt.occurredAtMs
         || (BigInt(a.receipt.dealId) < BigInt(b.receipt.dealId) ? -1 : 1));
       const blockedPositions = new Set();
-      for (const { receipt, pending, id } of candidates.slice(0, limit)) {
-        if (blockedPositions.has(receipt.positionId)) { deferred++; continue; }
+      let attempted = 0;
+      for (const { receipt, pending, id } of candidates) {
+        if (blockedPositions.has(receipt.positionId) || attempted >= limit) { deferred++; continue; }
+        attempted++;
         const accepted = path.join(dir, id + '.delivered.json');
         try {
           const already = await readJson(accepted);
@@ -228,7 +237,6 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
           delivered++;
         } catch { failed++; blockedPositions.add(receipt.positionId); }
       }
-      deferred += Math.max(0, candidates.length - limit);
       return { status: failed ? 'RETRY_NEEDED' : 'OK', delivered, failed, deferred };
     } finally { draining.delete(scope.scopeId); }
   }
@@ -273,5 +281,61 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
     } finally { allDraining = false; }
   }
 
-  return { record, drain, drainAll };
+  // Explicit private view, not a public feed or a second trade ledger. The
+  // newest locally written files are a bounded view, sorted by broker time after
+  // loading. Deal records and bridge receipts remain the single original files.
+  async function recent(authScope, { limit = 50 } = {}) {
+    const scope = normalizeScope(authScope), dir = dirFor(scope);
+    const cap = Number.isSafeInteger(limit) ? Math.min(Math.max(limit, 1), 100) : 50;
+    let files;
+    try { files = await fs.readdir(dir); }
+    catch(e) { if (e?.code === 'ENOENT') return []; throw e; }
+    const candidates = new Map();
+    for (const file of files) {
+      const m = /^([a-f0-9]{64})\.(pending|delivered)\.json$/.exec(file);
+      if (!m) continue;
+      const [, id, state] = m;
+      let row = candidates.get(id);
+      if (!row) candidates.set(id, row = {id});
+      row[state] = path.join(dir, file);
+    }
+    const rows = [...candidates.values()];
+    for(let i=0;i<rows.length;i+=64) {
+      await Promise.all(rows.slice(i,i+64).map(async row=>{
+        // A delivered copy may be created or the pending file may disappear
+        // after listing. Prefer the original receipt timestamp when present.
+        let stat;
+        try { stat = await fs.stat(row.pending || row.delivered); }
+        catch(e) {
+          if (e?.code !== 'ENOENT') throw e;
+          try { stat = await fs.stat(path.join(dir, row.id+'.delivered.json')); }
+          catch(e) { if (e?.code !== 'ENOENT') throw e; }
+        }
+        row.savedAt = stat?.mtimeMs ?? 0;
+      }));
+    }
+    rows.sort((a,b)=>b.savedAt-a.savedAt || a.id.localeCompare(b.id));
+    const result=[];
+    for(const row of rows) {
+      const delivered = await readJson(path.join(dir,row.id+'.delivered.json'));
+      const pending = !delivered && row.pending ? await readJson(row.pending) : null;
+      const item = delivered?.receipt ?? pending;
+      if(!item) continue;
+      const receipt = verifiedReceipt(scope,item,row.id);
+      result.push({
+        dealId:receipt.dealId,positionId:receipt.positionId,symbol:receipt.symbol,
+        entry:receipt.entry,side:receipt.side,occurredAtMs:receipt.occurredAtMs,
+        price:receipt.price,volume:receipt.volume,profit:receipt.profit,commission:receipt.commission,
+        swap:receipt.swap,fee:receipt.fee,accountCurrency:receipt.accountCurrency,
+        remainingPositionVolume:receipt.remainingPositionVolume,
+        finalCloseCertified:receipt.positionDealIds !== undefined,
+        bridgeStatus:delivered?'ACCEPTED':'PENDING',environment:receipt.environment,
+      });
+      if(result.length>=cap) break;
+    }
+    return result.sort((a,b)=>b.occurredAtMs-a.occurredAtMs ||
+      (BigInt(a.dealId)>BigInt(b.dealId)?-1:1));
+  }
+
+  return { record, drain, drainAll, recent };
 }

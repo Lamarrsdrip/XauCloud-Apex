@@ -145,3 +145,31 @@ test('preserves currency and exact closure certificate through persisted deliver
   assert.equal(receipts[0].positionDealIds,undefined);
   assert.deepEqual(receipts[1].positionDealIds,close.positionDealIds);
 });
+
+test('blocked receipts do not consume the delivery budget for unrelated positions',async t=>{
+  const {create}=await setup(t),store=create();
+  const first=row({dealId:'100',positionId:'91'});
+  await store.record(a,[first,row({dealId:'101',positionId:'91',entry:'CLOSE'}),row({dealId:'102',positionId:'92'})]);
+  const attempts=[];
+  const result=await store.drain(a,async receipt=>{
+    attempts.push(receipt.dealId);
+    return receipt.positionId==='91'?{accepted:false}:durableAccept(receipt);
+  },{max:2});
+  assert.deepEqual(attempts,['100','102']);
+  assert.deepEqual(result,{status:'RETRY_NEEDED',delivered:1,failed:1,deferred:1});
+});
+test('receipt replay preserves scope-attested provenance and shows private delivery state',async t=>{
+  const {create}=await setup(t),first=create();
+  const opening=row({dealId:'100',accountCurrency:'USD',environment:'LIVE'});
+  const partial=row({dealId:'101',entry:'CLOSE',profit:2,remainingPositionVolume:.1,accountCurrency:'USD',environment:'LIVE'});
+  await first.record(a,[opening]); // old format; submitted LIVE is not trusted
+  await first.record({...a,environment:'DEMO'},[opening,partial]); // replay must not promote old data
+  const restart=create(), forwarded=[];
+  await restart.drain(a,async receipt=>{forwarded.push(receipt);return durableAccept(receipt);});
+  assert.deepEqual(forwarded.map(r=>[r.dealId,r.environment]),[['100',undefined],['101','DEMO']]);
+  const history=await restart.recent(a);
+  assert.deepEqual(history.map(r=>[r.dealId,r.bridgeStatus,r.remainingPositionVolume,r.finalCloseCertified]),
+    [['101','ACCEPTED',.1,false],['100','ACCEPTED',undefined,false]]);
+  assert.deepEqual(await restart.recent({...a,account:'22'}),[]);
+  await assert.rejects(restart.record({...a,environment:'LIVE'},[partial]),/NATIVE_DEAL_RECEIPT_CONFLICT/);
+});

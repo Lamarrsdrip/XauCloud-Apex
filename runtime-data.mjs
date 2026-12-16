@@ -52,17 +52,37 @@ export async function backupRuntimeData({ dataDir, reason = 'startup' } = {}) {
   const files = [
     'licenses.json', 'license-configs.json', 'config.json', 'events.ndjson', 'bridge-outbox.ndjson',
     'push-subscriptions.json', 'notification-preferences.json', 'notification-outbox.json',
-    'notification-delivery-state.json', 'vapid.json', 'astra-master.key', 'astra-vault.json'
+    'notification-delivery-state.json', 'vapid.json', 'astra-master.key', 'astra-vault.json',
+    'manager-leases.json', 'native-deals.json', 'native-deal-receipts.json', 'native-signal-alerts.json'
   ];
   const backupDir = path.join(dataDir, 'backups', `${stamp()}-${reason.replace(/[^a-z0-9_-]+/gi, '-')}`);
   let copied = 0;
   for (const name of files) {
     const src = path.join(dataDir, name);
     if (!(await exists(src))) continue;
-    await fs.mkdir(backupDir, { recursive: true });
-    await fs.copyFile(src, path.join(backupDir, name));
+    await fs.mkdir(backupDir, { recursive: true, mode: 0o700 });
+    const target=path.join(backupDir,name);
+    await fs.copyFile(src,target);await fs.chmod(target,0o600);
     copied++;
   }
+  // Keep release manifests and binaries together, without following symlinks.
+  // The release store independently revalidates the restored binary hash.
+  const visit=async(relative)=>{
+    const source=path.join(dataDir,relative);
+    const entries=await fs.readdir(source,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e;});
+    for(const entry of entries){
+      const file=path.join(relative,entry.name);
+      if(entry.isDirectory()){await visit(file);continue;}
+      const allowed=relative.startsWith("apex-native-deals/") ? /^(scope|[a-f0-9]{64}\.(?:pending|delivered))\.json$/.test(entry.name) : /^(latest\.json|[a-zA-Z0-9._-]+\.ex5)$/.test(entry.name);
+      if(!entry.isFile()||!allowed)continue;
+      const target=path.join(backupDir,file);
+      await fs.mkdir(path.dirname(target),{recursive:true,mode:0o700});
+      await fs.copyFile(path.join(dataDir,file),target);await fs.chmod(target,0o600);
+      copied++;
+    }
+  };
+  await visit("bot-releases");
+  await visit("apex-native-deals");
   return copied ? { created: true, backupDir, files: copied } : { created: false, backupDir: null, files: 0 };
 }
 

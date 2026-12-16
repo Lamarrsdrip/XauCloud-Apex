@@ -780,7 +780,12 @@ async function validateEa(licenseKey,account,{claim=true}={}){
       lic.updatedAt=new Date().toISOString();
       licenses[key]=lic;
       await writeLicenseEntry(key,lic);
-      if(!APEX4_NATIVE_PREVIEW)await syncBridgeLicense(key,lic,{queueOnFailure:true}).catch(()=>null);
+      if(APEX4_NATIVE_PREVIEW){
+        // Persist local native ownership before mirroring the account used by
+        // the canonical journal. On an outage, startup/periodic recovery retries.
+        void syncBridgeLicense(key,lic,{queueOnFailure:true})
+          .catch(e=>console.error('APEX_NATIVE_BIND_MIRROR_DEFERRED',String(e?.message||e)));
+      }else await syncBridgeLicense(key,lic,{queueOnFailure:true}).catch(()=>null);
       console.log(`APEX_LICENSE_FIRST_CLAIM license=${maskLicense(key)} account=${accountS}`);
     }
     return {ok:true,status:'ACTIVE',key,lic,licenses,claimed:claim};

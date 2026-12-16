@@ -345,5 +345,59 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
       (BigInt(a.dealId)>BigInt(b.dealId)?-1:1));
   }
 
-  return { record, drain, drainAll, recent };
+  // Read the durable broker deal ledger, not the limited recent-deal UI.
+  // One event ID contributes once, whether delivery is pending or accepted.
+  const performanceCache=new Map();
+  async function readPerformance(scope,now) {
+    const dir=dirFor(scope),day=86400000,start=now-7*day;
+    let files;
+    try {files=await fs.readdir(dir);}
+    catch(e){if(e?.code==='ENOENT')return {status:'NO_RECEIPTS',asOf:now};throw e;}
+    const ids=new Set();
+    for(const file of files){
+      const match=/^([a-f0-9]{64})\.(pending|delivered)\.json$/.exec(file);
+      if(match)ids.add(match[1]);
+    }
+    const windows=[{start:now-day,net:0,deals:0,closes:0},{start,net:0,deals:0,closes:0}];
+    const bins=Array.from({length:7},(_,i)=>({start:start+i*day,net:0,deals:0}));
+    const currencies=new Set();
+    let missingCurrency=0,earliest=null,latest=null,undelivered=0;
+    const rows=[...ids];
+    for(let offset=0;offset<rows.length;offset+=32){
+      await Promise.all(rows.slice(offset,offset+32).map(async id=>{
+        const base=path.join(dir,id);
+        const delivered=await readJson(base+'.delivered.json');
+        const item=delivered?.receipt??await readJson(base+'.pending.json')??(await readJson(base+'.delivered.json'))?.receipt;
+        if(!item)throw fail('NATIVE_DEAL_PERFORMANCE_INCOMPLETE',503);
+        const receipt=verifiedReceipt(scope,item,id);
+        if(receipt.environment==='TESTER'||receipt.environment==='REPLAY')return;
+        const ts=receipt.occurredAtMs;
+        earliest=earliest===null?ts:Math.min(earliest,ts);
+        latest=latest===null?ts:Math.max(latest,ts);
+        if(ts<start||ts>now)return;
+        if(!receipt.accountCurrency)missingCurrency++;
+        else currencies.add(receipt.accountCurrency);
+        if(!delivered)undelivered++;
+        const net=receipt.profit+receipt.commission+receipt.swap+receipt.fee;
+        for(const w of windows)if(ts>=w.start){w.net+=net;w.deals++;if(receipt.entry==='CLOSE')w.closes++;}
+        const bin=bins[Math.min(6,Math.floor((ts-start)/day))];bin.net+=net;bin.deals++;
+      }));
+    }
+    const base={asOf:now,earliest,latest,undelivered,missingCurrency};
+    if(!windows[1].deals)return {...base,status:'NO_RECENT_RECEIPTS'};
+    if(missingCurrency||currencies.size!==1)return {...base,status:'CURRENCY_UNVERIFIED'};
+    return {...base,status:'RECORDED',currency:[...currencies][0],
+      day:windows[0],week:windows[1],daily:bins};
+  }
+  async function performance(authScope){
+    const scope=normalizeScope(authScope),now=clock();
+    const cached=performanceCache.get(scope.scopeId);
+    if(cached&&now-cached.at<20000)return cached.value;
+    const value=readPerformance(scope,now);
+    if(performanceCache.size>=128&&!performanceCache.has(scope.scopeId))performanceCache.delete(performanceCache.keys().next().value);
+    performanceCache.set(scope.scopeId,{at:now,value});
+    try{return await value;}catch(e){if(performanceCache.get(scope.scopeId)?.value===value)performanceCache.delete(scope.scopeId);throw e;}
+  }
+
+  return { record, drain, drainAll, recent, performance };
 }

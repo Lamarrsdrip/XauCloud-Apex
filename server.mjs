@@ -1261,7 +1261,9 @@ async function buildMe(key){
 
   if(nativePreview){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
-    return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
+    const owner=lic?.nativeOwner;
+    const performance=lic?.account&&owner?.reportScope?await NATIVE_DEALS.performance({license:key,account:String(lic.account),brokerServer:owner.brokerServer,...owner.reportScope}).catch(()=>({status:'UNAVAILABLE'})):{status:'WAITING_FOR_TERMINAL'};
+    return {license:base,release,candidate,performance,dataAvailable:nativeFresh,waitingForFirstContact:!native,
       armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
       control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at},
         receipt:nativeControlReceipt(nativeFresh?native:null,Number(lic.commandRevision||0),cfg,candidate.strategy,candidate.stopLoss,candidate.virtualLeverage)},

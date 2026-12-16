@@ -212,7 +212,7 @@ button{cursor:pointer}
 .container{max-width:640px}
 .center-note{text-align:center;color:var(--text-faint);font-size:12.5px;margin-top:18px}
 </style>
-<link rel="stylesheet" href="/premium.css?v=apex-v4-terminal-ai-status-3" media="all">
+<link rel="stylesheet" href="/premium.css?v=apex-v4-performance-1" media="all">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#d8b15a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -442,6 +442,7 @@ function refreshVisibleStatus(){
   }
   if(STATE.page==='history'&&STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return;
   if(!['dashboard','campaigns','history','learning'].includes(STATE.page)||STATE.controlSaving)return;
+  if(STATE.page==='dashboard'&&main.contains(document.activeElement)&&document.activeElement?.tagName==='SELECT')return;
   var opened=Array.from(main.querySelectorAll('.hist-item.open')).map(function(x){return x.id;});
   var details=Array.from(main.querySelectorAll('details')).map(function(x){return x.open;});
   renderPage();
@@ -659,12 +660,30 @@ function nativePublicOutlookLabel(k){
  const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry'};
  return labels[k?.status]||'Waiting for XauCloud';
 }
+function apexRecordedMoney(value,currency){
+ if(!Number.isFinite(value)||!currency)return '—';
+ return (value>0?'+':value<0?'−':'')+Math.abs(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
+}
+function nativePerformanceCard(perf){
+ var p=perf||{},ok=p.status==='RECORDED',currency=p.currency;
+ var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':'Performance data unavailable.';
+ function metric(label,w){var v=ok?w?.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(ok?(w.deals+' deals · '+w.closes+' exits'):'Awaiting data')+'</small></div>';}
+ var chart='';
+ if(ok&&Array.isArray(p.daily)&&p.daily.length===7){
+   var max=Math.max(0.01,...p.daily.map(function(d){return Math.abs(d.net);}));
+   chart='<div class="apx-pnl-chart" aria-label="Net P/L in seven rolling 24-hour periods"><div class="apx-pnl-axis"><span>Net P/L</span><span>'+esc(currency)+'</span></div><div class="apx-pnl-bars">'+p.daily.map(function(d,i){
+     var h=Math.max(d.net===0?0:3,Math.round(Math.abs(d.net)/max*46)),label=new Date(d.start).toISOString().slice(5,10);
+     return '<div class="apx-pnl-col" title="'+esc(label+' UTC · '+apexRecordedMoney(d.net,currency))+'"><div class="apx-pnl-track"><i class="'+(d.net<0?'loss':'gain')+'" style="height:'+h+'%;'+(d.net<0?'top:50%':'bottom:50%')+'"></i></div><small>'+esc(i===6?'24h':label)+'</small></div>';
+   }).join('')+'</div></div>';
+ }
+ return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
+}
 function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
- return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ return '<div class="apx-work apx-dashboard">'+nativeHead('Apex overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
  +(STATE.refreshFailed?'<div class="apx-offline" role="status"><span>Unable to refresh MT5. Values shown are from the last update.</span></div>':!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
- +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
- +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
+ +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
+ +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div>'+nativeAnalysisCard(c)+'</div>';
 }
 function nativeDownload(release){
  return release.available

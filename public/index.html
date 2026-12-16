@@ -683,7 +683,7 @@ function nativeHome(me){
  return '<div class="apx-work apx-dashboard">'+nativeHead('Apex overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
  +(STATE.refreshFailed?'<div class="apx-offline" role="status"><span>Unable to refresh MT5. Values shown are from the last update.</span></div>':!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
  +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
- +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div>'+nativeAnalysisCard(c)+'</div>';
+ +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeDownload(release){
  return release.available

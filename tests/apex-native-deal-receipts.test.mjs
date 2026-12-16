@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createNativeDealReceipts, nativeDealLicenseDigest } from '../intelligence/apex-native-deal-receipts.mjs';
+
+const now = Date.UTC(2026, 11, 16, 5);
+const a = {license:'PRIVATE-LICENSE', account:'4294967294', brokerServer:'Gold-Broker 01', symbol:'XAUUSDm', magic:'90260890'};
+const row = (extra = {}) => ({
+  dealId:'9007199254740993', positionId:'9007199254741017', entry:'OPEN', side:'BUY',
+  symbol:'XAUUSDm', magic:'90260890', occurredAtMs:now-1000,
+  price:4400.25, volume:.23, profit:0, commission:-.10, swap:0, fee:0, ...extra,
+});
+const durableAccept = async receipt => ({ accepted:true,eventId:receipt.eventId });
+
+async function setup(t) {
+  const dataDir = await fs.mkdtemp(join(tmpdir(),'apex-native-receipts-'));
+  t.after(() => fs.rm(dataDir,{recursive:true,force:true}));
+  const create = () => createNativeDealReceipts({dataDir,clock:()=>now});
+  return {create,dataDir};
+}
+
+test('persists actual broker deal IDs and signed quantities, survives restart without resending a committed duplicate',async t=>{
+  const {create,dataDir} = await setup(t), first = create();
+  const ack = await first.record(a,[row()]);
+  assert.equal(ack.status,'PERSISTED');
+  assert.equal(ack.receipts[0].dealId,'9007199254740993');
+  assert.match(ack.receipts[0].eventId,/^[a-f0-9]{64}$/);
+  const reopened = create();
+  const sent = [];
+  assert.equal((await reopened.drain(a,async (receipt,{idempotencyKey})=>{
+    assert.equal(receipt.eventId,idempotencyKey);
+    assert.equal(receipt.commission,-.1);
+    assert.equal(receipt.side,'BUY');
+    assert.equal(receipt.occurredAtMs,now-1000);
+    sent.push(receipt);
+    return durableAccept(receipt);
+  })).delivered,1);
+  assert.deepEqual(await create().record(a,[row()]),ack);
+  assert.equal((await create().drain(a,async ()=>assert.fail('no duplicate publish'))).delivered,0);
+  const root = join(dataDir,'apex-native-deals');
+  const entries = await fs.readdir(root);
+  assert.equal(entries.length,1);
+  const files = await fs.readdir(join(root,entries[0]));
+  assert.ok(files.some(x=>x.endsWith('.delivered.json')));
+  const persisted = await fs.readFile(join(root,entries[0],files.find(x=>x.endsWith('.delivered.json'))),'utf8');
+  assert.ok(!persisted.includes(a.license));
+});
+
+test('no local acknowledgement for malformed input or a different symbol, magic, or numeric MT5 identity',async t=>{
+  const {create}=await setup(t), store=create();
+  await assert.rejects(store.record(a,[row(),row({price:0})]),/INVALID_DEAL_PRICE/);
+  for (const data of [row({dealId:9007199254740992}),row({magic:'0'}),row({symbol:'XAUUSDe'}),row({occurredAtMs:now+120001})])
+    await assert.rejects(store.record(a,[data]),/INVALID_DEAL_|DEAL_SCOPE_MISMATCH/);
+  assert.equal((await store.drain(a,async ()=>assert.fail('batch validation must precede writes'))).delivered,0);
+});
+
+test('concurrent repeated receipts retain one record and contradictory data is a conflict',async t=>{
+  const {create}=await setup(t);
+  const [one,two] = await Promise.all([create().record(a,[row()]),create().record(a,[row(),row()])]);
+  assert.deepEqual(one,two);
+  await assert.rejects(create().record(a,[row({price:4400.5})]),/NATIVE_DEAL_RECEIPT_CONFLICT/);
+  await create().drain(a,durableAccept);
+  await assert.rejects(create().record(a,[row({volume:.40})]),/NATIVE_DEAL_RECEIPT_CONFLICT/);
+});
+
+test('lost responses and uncertain journal acceptance keep the same pending ID until durable confirmation',async t=>{
+  const {create}=await setup(t);
+  const { receipts:[{eventId}] }=await create().record(a,[row()]);
+  const results=[];
+  const unknown = await create().drain(a,async (_receipt,{idempotencyKey})=>{ results.push(idempotencyKey); throw new Error('Timeout after downstream commit'); });
+  assert.equal(unknown.failed,1);
+  assert.equal((await create().drain(a,async ()=>({accepted:true,eventId:'other'}))).failed,1);
+  assert.equal((await create().drain(a,async (receipt,{idempotencyKey})=>{results.push(idempotencyKey); return durableAccept(receipt);})).delivered,1);
+  assert.deepEqual(results,[eventId,eventId]);
+});
+
+test('earlier failed events defer later events for that position, but allow unrelated trades',async t=>{
+  const {create}=await setup(t), store=create();
+  const close = row({dealId:'9007199254740995',entry:'CLOSE',remainingPositionVolume:0});
+  const other = row({dealId:'9007199254740994',positionId:'9007199254741018',occurredAtMs:now-1200});
+  await store.record(a,[close,row(),other]);
+  const attempted=[];
+  const outcome = await store.drain(a,async(receipt)=>{
+    attempted.push(receipt.dealId);
+    return receipt.dealId===row().dealId ? { accepted:false } : durableAccept(receipt);
+  });
+  assert.deepEqual(attempted,[other.dealId,row().dealId]);
+  assert.deepEqual(outcome,{status:'RETRY_NEEDED',delivered:1,failed:1,deferred:1});
+  const complete=[];
+  assert.equal((await create().drain(a,async(receipt)=>{complete.push(receipt);return durableAccept(receipt)})).delivered,2);
+  assert.equal(complete[0].remainingPositionVolume,undefined); // Unknown isn't flat.
+  assert.equal(complete[1].remainingPositionVolume,0); // Explicit broker evidence.
+});
+
+test('a scoped worker never reads another account, broker, licence, or symbol',async t=>{
+  const {create}=await setup(t), store=create();
+  await store.record(a,[row()]);
+  for(const scope of [{...a,account:'4294967293'},{...a,brokerServer:'Other Broker'},
+    {...a,license:'OTHER-LICENSE'},{...a,symbol:'XAUUSD'},{...a,magic:'90260891'}])
+    assert.equal((await store.drain(scope,async ()=>assert.fail('scope leak'))).delivered,0);
+  const otherBroker = await store.record({...a,brokerServer:'Other Broker'},[row()]);
+  const original=(await store.record(a,[row()])).receipts[0].eventId;
+  assert.notEqual(otherBroker.receipts[0].eventId,original);
+  assert.equal((await store.drain(a,durableAccept)).delivered,1);
+});
+
+test('worker drains persisted inactive/rebound scopes via trusted licence digest, bounded across scopes',async t=>{
+  const {create}=await setup(t), store=create();
+  const b={...a,license:'PREVIOUS-LICENSE',account:'4294967295'};
+  await store.record(a,[row()]);
+  await store.record(b,[row({dealId:'9007199254741222'})]);
+  const seen=[];
+  const restarted=create();
+  const find=(locator)=>[a,b].find(x=>nativeDealLicenseDigest(x.license)===locator.licenseDigest)?.license;
+  const publish=async (receipt,meta)=>{seen.push({account:receipt.account,license:meta.license});return durableAccept(receipt);};
+  assert.equal((await restarted.drainAll(()=>null,publish)).unresolved,2);
+  assert.equal(seen.length,0);
+  const one=await restarted.drainAll(find,publish,{limit:1});
+  assert.equal(one.delivered,1);
+  const two=await restarted.drainAll(find,publish,{limit:1});
+  assert.equal(two.delivered,1);
+  assert.deepEqual(seen.sort((x,y)=>x.account.localeCompare(y.account)),[a,b].map(({account,license})=>({account,license})));
+});
+
+test('preserves currency and exact closure certificate through persisted delivery, rejecting contradictory evidence',async t=>{
+  const {create}=await setup(t);
+  const opening=row({accountCurrency:'USD'});
+  const close=row({dealId:'9007199254740995',entry:'CLOSE',accountCurrency:'USD',
+    remainingPositionVolume:0,positionDealIds:[opening.dealId,'9007199254740995']});
+  for(const invalid of [
+    {...close,accountCurrency:'$USD'},
+    {...close,remainingPositionVolume:0.23},
+    {...close,positionDealIds:[close.dealId,close.dealId]},
+    {...close,positionDealIds:[close.dealId,opening.dealId]},
+    {...close,positionDealIds:[Number(opening.dealId),close.dealId]},
+    {...opening,positionDealIds:[opening.dealId,close.dealId]},
+    {...close,positionDealIds:[...Array(128)].map((_,i)=>String(i+1)).concat(close.dealId)},
+  ]) await assert.rejects(()=>create().record(a,[invalid]),/INVALID_DEAL_/);
+  await create().record(a,[opening,close]);
+  const receipts=[];
+  assert.equal((await create().drain(a,async receipt=>{receipts.push(receipt);return durableAccept(receipt)})).delivered,2);
+  assert.equal(receipts[0].accountCurrency,'USD');
+  assert.equal(receipts[0].positionDealIds,undefined);
+  assert.deepEqual(receipts[1].positionDealIds,close.positionDealIds);
+});

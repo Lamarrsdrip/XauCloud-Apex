@@ -35,8 +35,10 @@ test('pinned candidate integrates broker reconciliation, filters, control and re
     assert.doesNotMatch(rejection,/TRADE_RETCODE_TIMEOUT|TRADE_RETCODE_PLACED/);
     assert.match(manage,/ApexReconcileSendIntent\(\);/);
     assert.match(e,/HistoryOrderSelect\(ticket\)/);
+    assert.match(e,/HistoryOrderGetString\(ticket,ORDER_COMMENT\)!=expected/);
+    assert.match(manage,/PositionOpen\(_Symbol,type,volume,price,sl,0\.0,sendComment\)/);
     assert.match(e,/HistorySelectByPosition\(pos\)/);
-    assert.ok(manage.indexOf('if(apexSendIntentAt<=0||!ApexBasketSave())')<manage.indexOf('PositionOpen('));
+    assert.ok(manage.indexOf('if(apexSendIntentAt<=0||StringLen(apexSendTag)!=12||!ApexBasketSave())')<manage.indexOf('PositionOpen('));
     assert.ok(manage.indexOf('ApexBasketClose();return;')<manage.indexOf('||apexBasketUncertain||apexRecoveryExitOnly'));
     assert.ok(outlook.indexOf('if(ApexBasketStart(side,anchor')<outlook.indexOf('apexLastOutlookAt=at'));
     assert.match(outlook,/apexVersionedControl&&revision!=apexAppliedControlRevision/);

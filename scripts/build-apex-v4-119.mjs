@@ -21,6 +21,7 @@ function section(source, start, stop, replacement) {
 const orderState = String.raw`// A send intent is saved before submission. A restart never infers no fill.
 long apexSendIntentAt=0;
 ulong apexSendOrder=0;
+string apexSendTag="";
 bool apexRecoveryExitOnly=false;
 datetime apexRejectedBuyEpisode=0,apexRejectedSellEpisode=0;
 bool ApexOrderDefinitelyRejected(const uint ret)
@@ -142,6 +143,24 @@ const reconciliation = String.raw`bool ApexOrderClosedInBrokerHistory(const ulon
    }
    return opened>0.0&&closed+1e-8>=opened;
 }
+ulong ApexFindTaggedHistoryOrder()
+{
+   if(apexSendIntentAt<=0||StringLen(apexSendTag)!=12)return 0;
+   const datetime now=TimeCurrent();
+   if(now<apexSendIntentAt||!HistorySelect((datetime)MathMax(0.0,(double)apexSendIntentAt-60.0),now))return 0;
+   const string expected="APEX_NATIVE_BASKET_"+apexSendTag;
+   ulong found=0;
+   for(int i=HistoryOrdersTotal()-1;i>=0;i--)
+   {
+      const ulong ticket=HistoryOrderGetTicket(i);
+      if(ticket==0||HistoryOrderGetString(ticket,ORDER_SYMBOL)!=_Symbol||
+         HistoryOrderGetInteger(ticket,ORDER_MAGIC)!=InpApexBasketMagic||
+         HistoryOrderGetString(ticket,ORDER_COMMENT)!=expected)continue;
+      if(found>0&&found!=ticket)return 0;
+      found=ticket;
+   }
+   return found;
+}
 void ApexReconcileSendIntent()
 {
    if(apexSendIntentAt<=0)return;
@@ -150,20 +169,21 @@ void ApexReconcileSendIntent()
    if(last>0&&now-last<1000)return;
    last=now;
    if(ApexBasketHasPending())return;
+   if(apexSendOrder==0)apexSendOrder=ApexFindTaggedHistoryOrder();
    // An owned position is broker evidence of exposure, not proof that it was
    // the unresolved order. Preserve the latch, recognize exposure for exits.
    if(ApexBasketPositions()>0){apexBasketFilled=true;return;}
    if(ApexOrderDefinitelyUnfilled(apexSendOrder)||ApexOrderClosedInBrokerHistory(apexSendOrder))
    {
       Print("APEX_SEND_RECONCILED_NO_REMAINING_EXPOSURE order=",apexSendOrder);
-      apexSendIntentAt=0;apexSendOrder=0;ApexBasketReset();
+      apexSendIntentAt=0;apexSendOrder=0;apexSendTag="";ApexBasketReset();
    }
 }
 `;
 
 const rejectedBranch = String.raw`   if(ApexOrderDefinitelyRejected(ret))
    {
-      apexSendIntentAt=0;apexSendOrder=0;
+      apexSendIntentAt=0;apexSendOrder=0;apexSendTag="";
       if(!ApexBasketSave()){apexBasketUncertain=true;Print("APEX_NATIVE_STATE_SAVE_FAILED");}
       if(pullbackEpisode>0)ApexPullbackDiagnostic("BROKER_REJECTED",pullbackEpisode);
       Print("APEX_NATIVE_ORDER_REJECTED ret=",ret);
@@ -319,21 +339,22 @@ export function applyApexV4119(files) {
 
   engine = once(engine, 'CTrade apexNativeTrade;', 'CTrade apexNativeTrade;\n' + orderState);
   engine = once(engine, '(int)apexBasketClosing,apexBasketStopDistance);',
-    '(int)apexBasketClosing,apexBasketStopDistance,apexSendIntentAt,(string)apexSendOrder,(long)apexRejectedBuyEpisode,(long)apexRejectedSellEpisode);');
+    '(int)apexBasketClosing,apexBasketStopDistance,apexSendIntentAt,(string)apexSendOrder,(long)apexRejectedBuyEpisode,(long)apexRejectedSellEpisode,apexSendTag);');
   engine = once(engine, 'double stopDistance=(FileIsLineEnding(h)||FileIsEnding(h))?0:FileReadNumber(h);\n   FileClose(h);',
     'double stopDistance=(FileIsLineEnding(h)||FileIsEnding(h))?0:FileReadNumber(h);\n' +
     '   long intentAt=(FileIsLineEnding(h)||FileIsEnding(h))?0:(long)FileReadNumber(h);\n' +
     '   ulong intentOrder=(FileIsLineEnding(h)||FileIsEnding(h))?0:(ulong)StringToInteger(FileReadString(h));\n' +
     '   datetime rejectedBuy=(FileIsLineEnding(h)||FileIsEnding(h))?0:(datetime)FileReadNumber(h);\n' +
-    '   datetime rejectedSell=(FileIsLineEnding(h)||FileIsEnding(h))?0:(datetime)FileReadNumber(h);\n   FileClose(h);');
+    '   datetime rejectedSell=(FileIsLineEnding(h)||FileIsEnding(h))?0:(datetime)FileReadNumber(h);\n' +
+    '   string intentTag=(FileIsLineEnding(h)||FileIsEnding(h))?"":FileReadString(h);\n   FileClose(h);');
   engine = once(engine, '   if(ApexBasketPositions()>0||ApexBasketHasPending())\n   {\n      if(side==0)return false;',
     '   if(intentAt<0|| (intentAt>0&&side==0))return false;\n' +
-    '   apexSendIntentAt=intentAt;apexSendOrder=intentOrder;apexRejectedBuyEpisode=rejectedBuy;apexRejectedSellEpisode=rejectedSell;\n' +
+    '   apexSendIntentAt=intentAt;apexSendOrder=intentOrder;apexRejectedBuyEpisode=rejectedBuy;apexRejectedSellEpisode=rejectedSell;apexSendTag=intentTag;\n' +
     '   if(intentAt>0||ApexBasketPositions()>0||ApexBasketHasPending())\n   {\n      if(side==0)return false;');
   engine = once(engine, '      apexBasketUncertain=true;\n   }\n   return true;',
     '      apexBasketUncertain=intentAt>0;apexRecoveryExitOnly=true;\n   }\n   return true;');
   engine = once(engine, '   apexBasketStop=0;apexBasketStopDistance=0;\n',
-    '   apexBasketStop=0;apexBasketStopDistance=0;apexSendIntentAt=0;apexSendOrder=0;apexRecoveryExitOnly=false;\n');
+    '   apexBasketStop=0;apexBasketStopDistance=0;apexSendIntentAt=0;apexSendOrder=0;apexSendTag="";apexRecoveryExitOnly=false;\n');
   engine = once(engine, 'if(ApexBasketPositions()==0&&!ApexBasketHasPending())\n   {\n      Print("APEX_NATIVE_BASKET_END target="',
     'if(apexSendIntentAt<=0&&ApexBasketPositions()==0&&!ApexBasketHasPending())\n   {\n      Print("APEX_NATIVE_BASKET_END target="');
   engine = once(engine, 'void ApexBasketManage(const long pullbackEpisode=0)\n{\n   if(!ApexBasketAllowed()||apexBasketSide==0)return;',
@@ -343,13 +364,17 @@ export function applyApexV4119(files) {
   engine = once(engine, '||apexBasketUncertain||ApexBasketHasPending()||ApexBasketOtherExposure())',
     '||apexBasketUncertain||apexRecoveryExitOnly||ApexBasketHasPending()||ApexBasketOtherExposure())');
   engine = once(engine, '   bool sent=apexNativeTrade.PositionOpen(_Symbol,type,volume,price,sl,0.0,"APEX_NATIVE_BASKET");',
+    '   string sendComment="APEX_NATIVE_BASKET";\n' +
     '   if(!ApexBasketTesterOnly())\n   {\n' +
-    '      apexSendIntentAt=(long)TimeCurrent();apexSendOrder=0;\n' +
-    '      if(apexSendIntentAt<=0||!ApexBasketSave())\n' +
-    '      {apexSendIntentAt=0;apexBasketUncertain=true;ApexPullbackDiagnostic("STATE_SAVE_FAILED",pullbackEpisode);return;}\n   }\n' +
-    '   bool sent=apexNativeTrade.PositionOpen(_Symbol,type,volume,price,sl,0.0,"APEX_NATIVE_BASKET");');
+    '      apexSendIntentAt=(long)TimeTradeServer();apexSendOrder=0;\n' +
+    '      apexSendTag=StringSubstr(ApexIdentityHash(apexTerminalInstanceId+"|"+(string)apexSendIntentAt+' +
+    '"|"+(string)GetTickCount64()+"|"+(string)GetMicrosecondCount()),0,12);\n' +
+    '      if(apexSendIntentAt<=0||StringLen(apexSendTag)!=12||!ApexBasketSave())\n' +
+    '      {apexSendIntentAt=0;apexSendTag="";apexBasketUncertain=true;ApexPullbackDiagnostic("STATE_SAVE_FAILED",pullbackEpisode);return;}\n' +
+    '      sendComment+="_"+apexSendTag;\n   }\n' +
+    '   bool sent=apexNativeTrade.PositionOpen(_Symbol,type,volume,price,sl,0.0,sendComment);');
   engine = once(engine, '      apexBasketFilled=true;apexBasketOrders++;',
-    '      apexSendIntentAt=0;apexSendOrder=0;apexBasketFilled=true;apexBasketOrders++;');
+    '      apexSendIntentAt=0;apexSendOrder=0;apexSendTag="";apexBasketFilled=true;apexBasketOrders++;');
   engine = section(engine,
     '   if(ret==TRADE_RETCODE_NO_MONEY||ret==TRADE_RETCODE_INVALID_VOLUME||ret==TRADE_RETCODE_LIMIT_VOLUME)\n   {\n      if(pullbackEpisode>0)',
     'bool ApexBasketStart(', rejectedBranch);

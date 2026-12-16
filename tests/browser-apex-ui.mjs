@@ -225,9 +225,10 @@ try{
   // Reproduce the delayed native snapshot on an already-bound account.
   dashboard={...dashboard,candidate:{...dashboard.candidate,fresh:false,basket:null},
     mt5:{status:'STALE',lastSeen:new Date(perfNow).toISOString()},
-    account:{...dashboard.account,observationStatus:'LAST_REPORTED',equity:201.36,balance:201.47,currency:'UST',freeMargin:null}};
+    account:{...dashboard.account,observationStatus:'LAST_REPORTED',asOf:new Date(perfNow).toISOString(),equity:201.36,balance:201.47,currency:'UST',freeMargin:null}};
   await page.goto('https://apex.test/');
   await page.getByText('Last reported account equity',{exact:true}).waitFor();
+  assert.equal(await page.locator('.apx-account-hero .apx-number').innerText(),'201.36 UST');
   await page.getByText('Connection delayed',{exact:true}).waitFor();
   await page.getByText('no need to enter your license again',{exact:false}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Connect MT5 ↗',exact:true}).count(),0);

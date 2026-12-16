@@ -27,7 +27,7 @@ test('isolated Apex server handles controls, terminal receipt and durable broker
     r=await post('/api/apex/v4/native-outlook?control=1',{...terminal,terminalArmed:true,controlRevision:1});
     assert.equal(r.status,200);await r.text();
     r=await fetch(origin+'/api/auth/me',{headers:{cookie}});
-    const me=await r.json();assert.deepEqual(me.control.receipt,{supported:true,appliedRevision:1,inSync:true,armedInSync:true,strategyInSync:true,stopLossInSync:true});
+    const me=await r.json();assert.deepEqual(me.control.receipt,{supported:true,appliedRevision:1,inSync:true,armedInSync:true,strategyInSync:true,stopLossInSync:true,virtualLeverageInSync:true});
     const balances={profit:0,commission:0,swap:0,fee:0};
     const deal={dealId:'1001',positionId:'1001',symbol:'XAUUSD',magic:'90260890',entry:'OPEN',side:'BUY',price:3500,volume:0.1,occurredAtMs:Date.now(),...balances};
     r=await post('/api/apex/v4/native-deals',{...terminal,deals:[deal]});assert.equal(r.status,200);assert.equal(r.headers.get('x-apex-deal-ack'),'1001');assert.equal((await r.json()).status,'PERSISTED');
@@ -44,6 +44,19 @@ test('isolated Apex server handles controls, terminal receipt and durable broker
     r=await fetch(origin+'/api/auth/me',{headers:{cookie}});assert.equal((await r.json()).control.receipt.inSync,false);
     r=await post('/api/session/config',{armed:false,expectedRevision:2},cookie);assert.equal((await r.json()).desiredRevision,3);
     r=await post('/api/apex/v4/native-outlook?control=1',terminal);assert.match(await r.text(),/^NONE\|NOT_ARMED\|PULLBACK\|SL100\|REV:3$/);
+    r=await post('/api/session/native-virtual-leverage',{virtualLeverage:200,expectedRevision:3},cookie);
+    assert.equal(r.status,200);assert.equal((await r.json()).commandRevision,4);
+    r=await post('/api/session/native-virtual-leverage',{virtualLeverage:100,expectedRevision:3},cookie);assert.equal(r.status,409);
+    r=await post('/api/session/native-virtual-leverage',{virtualLeverage:300,expectedRevision:4},cookie);assert.equal(r.status,400);
+    r=await post('/api/session/config',{armed:true,expectedRevision:4},cookie);assert.equal((await r.json()).desiredRevision,5);
+    r=await post('/api/apex/v4/native-outlook?control=1',terminal);assert.match(await r.text(),/^NONE\|NOT_ARMED\|PULLBACK\|SL100\|REV:5$/);
+    const upgraded={...terminal,strategy:'PULLBACK',virtualLeverageControl:true,virtualLeverage:0,controlRevision:3};
+    r=await post('/api/apex/v4/native-outlook?control=1',upgraded);assert.match(await r.text(),/^NONE\|ARMED_NO_PLAN\|PULLBACK\|SL100\|LEV:200\|REV:5$/);
+    r=await fetch(origin+'/api/auth/me',{headers:{cookie}});assert.equal((await r.json()).control.receipt.virtualLeverageInSync,false);
+    r=await post('/api/apex/v4/native-outlook?control=1',{...upgraded,terminalArmed:true,virtualLeverage:200,controlRevision:5});assert.equal(r.status,200);
+    r=await fetch(origin+'/api/auth/me',{headers:{cookie}});const confirmed=await r.json();
+    assert.equal(confirmed.candidate.virtualLeverage,200);assert.equal(confirmed.candidate.appliedVirtualLeverage,200);assert.equal(confirmed.control.receipt.virtualLeverageInSync,true);
+
   }finally{
     await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
     await fs.rm(dir,{recursive:true,force:true});

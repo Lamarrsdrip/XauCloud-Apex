@@ -21,6 +21,11 @@ try{
       dashboard={...dashboard,candidate:{...dashboard.candidate,strategy,appliedStrategy:strategy}};
       return route.fulfill({json:{ok:true,strategy}});
     }
+    if(u.pathname==='/api/session/native-virtual-leverage'){
+      const {virtualLeverage}=route.request().postDataJSON();
+      dashboard={...dashboard,candidate:{...dashboard.candidate,virtualLeverage,appliedVirtualLeverage:virtualLeverage}};
+      return route.fulfill({json:{ok:true,virtualLeverage}});
+    }
     if(u.pathname==='/api/session/config'){
       const {armed}=route.request().postDataJSON();
       dashboard={...dashboard,control:{desired:{armed},applied:{inSync:true}}};
@@ -160,9 +165,27 @@ try{
   await page.getByRole('heading',{name:'Apex AI',exact:true}).waitFor();
   await page.getByText('Awaiting fresh Apex M1 broker data',{exact:false}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Research Lab'}).count(),0);
-  dashboard={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',status:'AWAITING_NATIVE_TERMINAL',strategy:'BOTH',fresh:false,basket:null,appliedStrategy:null,hoursWAT:[8,9],outlookKnowledge:{status:'OUTLOOK_GRADE_UNAVAILABLE'}},mt5:{status:'DISCONNECTED'},release:{available:true}};
+  const perfNow=Date.UTC(2026,11,16,10);
+  dashboard={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',status:'ARMED',strategy:'BOTH',fresh:true,basket:{currency:'UST',equity:201.36,balance:201.47,freeMargin:199.53,floatingPL:-.11,broker:'Bybit-Live-4'},virtualLeverage:100,appliedVirtualLeverage:100,virtualLeverageControl:true,appliedStrategy:null,hoursWAT:[8,9],outlookKnowledge:{status:'OUTLOOK_GRADE_UNAVAILABLE'}},account:{...sample.account,leverage:2000},performance:{status:'RECORDED',currency:'UST',asOf:perfNow,day:{net:12.5,deals:3,closes:2},week:{net:-8.25,deals:16,closes:8},daily:[-4,-5,2,-5,-3,-5.75,12.5].map((net,i)=>({start:perfNow-(7-i)*86400000,net,deals:2}))},release:{available:true}};
   await page.goto('https://apex.test/');
   await page.getByRole('heading',{name:'Overview',exact:true}).waitFor();
+  assert.deepEqual(await page.locator('#bottomnav [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['dashboard','campaigns','ai','history','settings']);
+  assert.deepEqual(await page.locator('#sidebar [data-nav]').evaluateAll(nodes=>nodes.map(n=>n.dataset.nav)),['dashboard','campaigns','ai','history','notifications','settings','account']);
+  await page.locator('#shell-notifications').click();
+  await page.getByRole('heading',{name:'Notifications',exact:true}).waitFor();
+  await page.locator('[data-nav="history"]:visible').click();
+  await page.getByRole('heading',{name:'History',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-nav="history"]:visible').getAttribute('aria-current'),'page');
+  assert.equal(await page.locator('[data-nav="campaigns"]:visible').getAttribute('aria-current'),null);
+  await page.locator('[data-nav="dashboard"]:visible').click();
+  await page.getByText('+12.50 UST',{exact:true}).waitFor();
+  await page.getByText('−8.25 UST',{exact:true}).waitFor();
+  assert.equal(await page.locator('.apx-pnl-col').count(),7);
+  assert.equal(await page.locator('#apx-virtual-leverage').inputValue(),'100');
+  await page.locator('#apx-virtual-leverage').selectOption('200');
+  await page.waitForFunction(()=>!document.getElementById('apx-virtual-leverage').disabled);
+  assert.equal(dashboard.candidate.virtualLeverage,200);
+  assert.equal(await page.locator('#apx-virtual-leverage').inputValue(),'200');
   assert.equal(await page.locator('#apx-outlook-toggle').isChecked(),true);
   assert.equal(await page.locator('#apx-pullback-toggle').isChecked(),true);
   await page.locator('#apx-outlook-toggle').uncheck();

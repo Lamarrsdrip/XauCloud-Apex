@@ -13,7 +13,7 @@ import { createSerialByKey, parseLicenseExpiry, readNativeControlEcho, nativeTer
 import { createNativeDealReceipts, nativeDealLicenseDigest } from './intelligence/apex-native-deal-receipts.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
 import { createPublicOutlookReader, PUBLIC_OUTLOOK_HOURS } from './intelligence/apex-public-outlook.mjs';
-import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
+import { canonicalStrongBasket, nativeOutlookHours, nativeBasketStatus, nativeStrategy, nativeStrategyWire, nativeControlState, nativeStopLoss, nativeVirtualLeverage, NATIVE_VIRTUAL_LEVERAGES, NATIVE_ACCOUNT_MODES, NATIVE_STRATEGIES, NATIVE_STOP_LOSSES } from './intelligence/apex4-native-basket-contract.mjs';
 import { explainNativeMarket } from './intelligence/apex4-market-analysis.mjs';
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
@@ -1245,7 +1245,8 @@ async function buildMe(key){
   const candidate=nativePreview?{mode:'APEX4_NATIVE_BASKET',status:nativeFresh?(native.terminalArmed===true?'ARMED':native.terminalArmed===false?'DISARMED':'AWAITING_ARM_ACK'):'AWAITING_NATIVE_TERMINAL',
     strategy:nativeMode,appliedStrategy:nativeFresh?native.strategy:null,
     stopLoss:nativeStopLoss(lic?.nativeStopLoss),appliedStopLoss:nativeFresh?native.stopLossMode??null:null,stopLossControl:nativeFresh?native.stopLossControl===true:null,
-    fresh:nativeFresh,basket:nativeFresh?((({nativeInstanceId,...publicSnapshot})=>publicSnapshot)(native)):null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
+    virtualLeverage:nativeVirtualLeverage(lic?.nativeVirtualLeverage),appliedVirtualLeverage:nativeFresh?native.virtualLeverage??null:null,virtualLeverageControl:nativeFresh?native.virtualLeverageControl===true:null,
+     fresh:nativeFresh,basket:nativeFresh?((({nativeInstanceId,...publicSnapshot})=>publicSnapshot)(native)):null,hoursWAT:PUBLIC_OUTLOOK_HOURS,
     outlookKnowledge,marketAnalysis,
     execution:'LIVE_AND_DEMO',accountEnvironment:nativeFresh?native.environment??'DEMO':null,modelExecution:false}
     :APEX4_PREVIEW?await apex4Runtime().then(m=>m.dashboardStatus(key,lic?.account)).catch(()=>({mode:'APEX4_DEMO',status:'ENGINE_UNAVAILABLE',fresh:false,modelExecution:false})):null;
@@ -1260,10 +1261,12 @@ async function buildMe(key){
 
   if(nativePreview){
     const at=nativeFresh?new Date(native.observedAt).toISOString():null;
-    return {license:base,release,candidate,dataAvailable:nativeFresh,waitingForFirstContact:!native,
+    const owner=lic?.nativeOwner;
+    const performance=lic?.account&&owner?.reportScope?await NATIVE_DEALS.performance({license:key,account:String(lic.account),brokerServer:owner.brokerServer,...owner.reportScope}).catch(()=>({status:'UNAVAILABLE'})):{status:'WAITING_FOR_TERMINAL'};
+    return {license:base,release,candidate,performance,dataAvailable:nativeFresh,waitingForFirstContact:!native,
       armed:cfg.armed,mt5:{status:nativeFresh?'CONNECTED':native?'STALE':'DISCONNECTED',lastSeen:at},
       control:{desired:{armed:cfg.armed,revision:Number(lic.commandRevision||0)},applied:{...nativeControlState(nativeFresh?native:null,cfg.armed,candidate.strategy),asOf:at},
-        receipt:nativeControlReceipt(nativeFresh?native:null,Number(lic.commandRevision||0),cfg,candidate.strategy,candidate.stopLoss)},
+        receipt:nativeControlReceipt(nativeFresh?native:null,Number(lic.commandRevision||0),cfg,candidate.strategy,candidate.stopLoss,candidate.virtualLeverage)},
       account:{account:lic.account||null,currency:nativeFresh?native.currency??'USD':null,leverage:nativeFresh?native.leverage??null:null,balance:nativeFresh?native.balance:null,broker:nativeFresh?native.broker:null,equity:nativeFresh?native.equity:null,freeMargin:nativeFresh?native.freeMargin:null,
         openPositions:nativeFresh?native.positions:null,asOf:at},
       campaign:null,history:[],recentHuman:[],settings:settingsView(cfg),learning:learningShape([]),
@@ -1486,7 +1489,7 @@ const server=http.createServer(async(req,res)=>{
       const account=String(b.account||'');
       if(!v.ok||String(v.lic?.account||'')!==account)return send(403,'NONE|NOT_BOUND');
       if(!throttle('apex4-native-'+(controlOnly?'control:':'outlook:')+v.key,ip,90,60_000))return send(429,'NONE|RATE_LIMITED');
-      let strategy,positionAlert,stopLoss,revision,denial;
+      let strategy,positionAlert,stopLoss,revision,denial,virtualLeverage;
       const valid=await withLock('native-control-ownership',()=>withLock('lic:'+v.key,async()=>{
         const all=await readLicenses(),current=all[v.key];
         if(licenseStatusFor(current)!=='ACTIVE'||String(current.account||'')!==account)return false;
@@ -1517,6 +1520,8 @@ const server=http.createServer(async(req,res)=>{
         revision=Number(current.commandRevision||0);
         strategy=nativeStrategy(current.nativeStrategy);snapshot.armed=cfg.armed===true;
         stopLoss=snapshot.stopLossControl?nativeStopLoss(current.nativeStopLoss):undefined;
+         virtualLeverage=nativeVirtualLeverage(current.nativeVirtualLeverage);
+         if(virtualLeverage!==0&&(!echo||!snapshot.virtualLeverageControl||snapshot.virtualLeverage===null))snapshot.armed=false;
         snapshot.controlRevisionSupported=Boolean(echo);
         snapshot.controlRevision=echo&&echo.appliedRevision<=revision?echo.appliedRevision:null;
         const prev=current.nativeBasket;
@@ -1526,7 +1531,7 @@ const server=http.createServer(async(req,res)=>{
         // not trading evidence. Store separately and strip below on read.
         if(echo)snapshot.nativeInstanceId=echo.instanceId;
         positionAlert=nativePositionAlert(sameOwnerSnapshot?prev:null,snapshot,{license:v.key,account});
-        if(ownerUpdated||!sameOwnerSnapshot||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly','controlRevision'].some(k=>prev[k]!==snapshot[k])){
+        if(ownerUpdated||!sameOwnerSnapshot||snapshot.observedAt-prev.observedAt>=5000||prev.active!==snapshot.active||prev.positions!==snapshot.positions||prev.armed!==snapshot.armed||prev.terminalArmed!==snapshot.terminalArmed||prev.strategy!==snapshot.strategy||prev.environment!==snapshot.environment||prev.currency!==snapshot.currency||prev.leverage!==snapshot.leverage||prev.diagnostic!==snapshot.diagnostic||['controlFresh','remoteArmed','localExecutionAllowed','localPullbackEnabled','localOutlookEnabled','pullbackDiagnostic','eaVersion','stopLossMode','stopLossControl','strongPullbacksOnly','controlRevision','virtualLeverage','virtualLeverageControl'].some(k=>prev[k]!==snapshot[k])){
           current.nativeBasket=snapshot;current.lastSeen=new Date(snapshot.observedAt).toISOString();
           current.lastAccount=account;await writeLicenseEntry(v.key,current);
         }
@@ -1536,7 +1541,7 @@ const server=http.createServer(async(req,res)=>{
         if(denial){res.setHeader('X-Apex-Control-Status',denial);return send(200,'NONE|NOT_ARMED');}
         return send(403,'NONE|NOT_BOUND');
       }
-      const wire=payload=>nativeStrategyWire(payload)+(echo?'|REV:'+revision:'');
+      const wire=payload=>nativeStrategyWire(payload)+(echo&&snapshot.virtualLeverageControl?'|LEV:'+virtualLeverage:'')+(echo?'|REV:'+revision:'');
       const stillCurrent=async()=>{
         const recent=(await readLicenses())[v.key];
         if(licenseStatusFor(recent)!=='ACTIVE'||String(recent.account||'')!==account||Number(recent.commandRevision||0)!==revision)return false;
@@ -1786,6 +1791,23 @@ const server=http.createServer(async(req,res)=>{
         await writeLicenseEntry(session.lic,{...lic,nativeStopLoss:b.stopLoss,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
       });
       return revision!==null?json(res,200,{ok:true,stopLoss:b.stopLoss,commandRevision:revision}):json(res,403,{error:'license_not_active'});
+    }
+    if(req.method==='POST'&&u.pathname==='/api/session/native-virtual-leverage'){
+      if(!APEX4_NATIVE_PREVIEW)return json(res,404,{error:'not_found'});
+      const session=await notificationSession(req,res);if(!session)return;
+      if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
+      const b=await body(req,8192);
+      if(!NATIVE_VIRTUAL_LEVERAGES.includes(b.virtualLeverage))return json(res,400,{error:'invalid_virtual_leverage'});
+      const revision=await withLock('lic:'+session.lic,async()=>{
+        const lic=(await readLicenses())[session.lic];
+        if(licenseStatusFor(lic)!=='ACTIVE')return null;
+        const currentRevision=Number(lic.commandRevision||0);
+        if(b.expectedRevision!==undefined&&b.expectedRevision!==currentRevision)
+          throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{currentRevision}});
+        const commandRevision=currentRevision+1;
+        await writeLicenseEntry(session.lic,{...lic,nativeVirtualLeverage:b.virtualLeverage,commandRevision,commandUpdatedAt:new Date().toISOString()});return commandRevision;
+      });
+      return revision!==null?json(res,200,{ok:true,virtualLeverage:b.virtualLeverage,commandRevision:revision}):json(res,403,{error:'license_not_active'});
     }
     if(req.method==='POST'&&u.pathname==='/api/session/config'){
       const s=verifySession(cookies(req).apex_session);if(!s)return json(res,401,{error:'no_session'});

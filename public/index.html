@@ -212,7 +212,7 @@ button{cursor:pointer}
 .container{max-width:640px}
 .center-note{text-align:center;color:var(--text-faint);font-size:12.5px;margin-top:18px}
 </style>
-<link rel="stylesheet" href="/premium.css?v=apex-v4-terminal-ai-status-3" media="all">
+<link rel="stylesheet" href="/premium.css?v=apex-v4-performance-1" media="all">
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#d8b15a">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -442,6 +442,7 @@ function refreshVisibleStatus(){
   }
   if(STATE.page==='history'&&STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return;
   if(!['dashboard','campaigns','history','learning'].includes(STATE.page)||STATE.controlSaving)return;
+  if(STATE.page==='dashboard'&&main.contains(document.activeElement)&&document.activeElement?.tagName==='SELECT')return;
   var opened=Array.from(main.querySelectorAll('.hist-item.open')).map(function(x){return x.id;});
   var details=Array.from(main.querySelectorAll('details')).map(function(x){return x.open;});
   renderPage();
@@ -489,18 +490,18 @@ function route(){
 
 function renderNav(){
   function item(n,mobile){
-    var selected=STATE.page===n.id||(mobile&&n.id==='campaigns'&&['history','learning'].includes(STATE.page))||(mobile&&n.id==='settings'&&STATE.page==='account');
+    var selected=STATE.page===n.id||(mobile&&n.id==='campaigns'&&(!nativeV4&&STATE.page==='history'||STATE.page==='learning'))||(mobile&&n.id==='settings'&&STATE.page==='account');
     var title=mobile?(n.id==='dashboard'?'Home':n.id==='ai'?'AI':n.id==='lab'?'Lab':n.id==='notifications'?'Alerts':n.label):n.label;
     return '<button class="navitem'+(selected?' active':'')+'" data-nav="'+n.id+'" '+(selected?'aria-current="page"':'')+'><span class="ic">'+navIcon(n.id)+'</span><span>'+title+'</span></button>';
   }
   var sidebar=document.getElementById('sidebar'),bottomnav=document.getElementById('bottomnav');
   var showLab=!STATE.me?.candidate;
-  var visibleItem=function(id){if(STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return !['lab','history','learning'].includes(id);return showLab||id!=='lab';};
+  var visibleItem=function(id){if(STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return !['lab','learning'].includes(id);return showLab||id!=='lab';};
   var nativeV4=STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET';
   bottomnav.style.gridTemplateColumns=showLab||nativeV4?'':'repeat(4,minmax(0,1fr))';
-  var groups=[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['notifications','settings','account']}];
+  var groups=nativeV4?[{name:'WORKSPACE',ids:['dashboard','campaigns','ai','history']},{name:'MANAGEMENT',ids:['notifications','settings','account']}]:[{name:'WORKSPACE',ids:['dashboard','campaigns','history']},{name:'INTELLIGENCE',ids:['ai','lab','learning']},{name:'MANAGEMENT',ids:['notifications','settings','account']}];
   sidebar.innerHTML=groups.map(function(g){return '<div class="nav-group"><div class="nav-caption">'+g.name+'</div>'+g.ids.filter(visibleItem).map(function(id){return item(NAV.find(function(n){return n.id===id;}),false);}).join('')+'</div>';}).join('')+'<div class="sidebar-footer"><span>PRIVATE WORKSPACE</span><button class="navitem" id="logout-btn"><span class="ic">&#10162;</span><span>Sign out</span></button></div>';
-  bottomnav.innerHTML=nativeV4?['dashboard','campaigns','ai','notifications','settings'].map(function(id){return item(NAV.find(function(n){return n.id===id;}),true);}).join(''):['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
+  bottomnav.innerHTML=nativeV4?['dashboard','campaigns','ai','history','settings'].map(function(id){return item(NAV.find(function(n){return n.id===id;}),true);}).join(''):['dashboard','campaigns','ai','lab','settings'].map(function(id){return visibleItem(id)?item(NAV.find(function(n){return n.id===id;}),true):'';}).join('');
   var notifyButton=document.getElementById('shell-notifications');if(notifyButton){notifyButton.onclick=function(){location.hash='#notifications';};notifyButton.setAttribute('aria-pressed',String(STATE.page==='notifications'));}
   var accountButton=document.getElementById('shell-account');if(accountButton)accountButton.onclick=function(){location.hash='#account';};
   Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function(el){
@@ -592,6 +593,7 @@ function nativeStrategyControls(me){
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
  +nativeStopLossControl(c,!STATE.refreshFailed&&c.fresh&&receipt?.stopLossInSync===true)
+  +nativeVirtualLeverageControl(c,!STATE.refreshFailed&&c.fresh&&receipt?.virtualLeverageInSync===true)
  +'<p class="apx-muted">MT5 last reported: '+esc(terminalStatus)+(!STATE.refreshFailed&&c.fresh&&receipt?.armedInSync===true?' · Auto trading preference confirmed':'')+'</p><p class="apx-muted" role="status">'+esc(controlNote)+'</p></section>';
 }
 var NATIVE_STOP_LOSS_NAMES={SL100:'100 pips',SL50:'50 pips',NONE:'No stop loss'};
@@ -600,6 +602,12 @@ function nativeStopLossControl(c,synced){
  var note=synced&&c.appliedStopLoss===sl?'Confirmed for new baskets; existing positions are unchanged.':'Saved preference for new baskets; not a confirmation of broker stops.';
  return '<div class="apx-line"><div><strong>Stop loss</strong><p>'+esc(note)+'</p></div><select id="apx-stop-loss" aria-label="Stop loss" style="width:auto;min-width:140px">'
   +Object.keys(NATIVE_STOP_LOSS_NAMES).map(function(k){return '<option value="'+k+'" '+(k===sl?'selected':'')+'>'+NATIVE_STOP_LOSS_NAMES[k]+(k==='SL100'?' (default)':'')+'</option>';}).join('')+'</select></div>';
+}
+function nativeVirtualLeverageControl(c,synced){
+ var value=c.virtualLeverage??0;
+ var note=c.fresh&&c.virtualLeverageControl!==true?'Upgrade Apex to apply a virtual cap.':synced&&c.appliedVirtualLeverage===value?'MT5 confirmed for new orders.':'Saved preference; waiting for MT5 acknowledgment.';
+ return '<div class="apx-line"><div><strong>Virtual leverage</strong><p>Exposure cap, not broker leverage. '+esc(note)+'</p></div><select id="apx-virtual-leverage" aria-label="Virtual leverage" style="width:auto;min-width:140px">'
+ +[0,100,200,500].map(function(k){return '<option value="'+k+'" '+(k===value?'selected':'')+'>'+(k===0?'Broker default':'1:'+k)+'</option>';}).join('')+'</select></div>';
 }
 function nativeBasketCard(c){
  var b=c.basket||{},active=c.fresh&&b.active;
@@ -652,12 +660,30 @@ function nativePublicOutlookLabel(k){
  const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry'};
  return labels[k?.status]||'Waiting for XauCloud';
 }
+function apexRecordedMoney(value,currency){
+ if(!Number.isFinite(value)||!currency)return '—';
+ return (value>0?'+':value<0?'−':'')+Math.abs(value).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+currency;
+}
+function nativePerformanceCard(perf){
+ var p=perf||{},ok=p.status==='RECORDED',currency=p.currency;
+ var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':'Performance data unavailable.';
+ function metric(label,w){var recorded=ok&&w?.deals>0,v=recorded?w.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(recorded?(w.deals+' recorded deals · '+w.closes+' exits'):ok?'No deals recorded · coverage unverified':'Awaiting data')+'</small></div>';}
+ var chart='';
+ if(ok&&Array.isArray(p.daily)&&p.daily.length===7){
+   var max=Math.max(0.01,...p.daily.map(function(d){return Math.abs(d.net??0);}));
+   chart='<div class="apx-pnl-chart" aria-label="Net P/L in seven rolling 24-hour periods"><div class="apx-pnl-axis"><span>Net P/L</span><span>'+esc(currency)+'</span></div><div class="apx-pnl-bars">'+p.daily.map(function(d,i){
+     var recorded=d.deals>0,h=recorded?Math.max(d.net===0?0:3,Math.round(Math.abs(d.net)/max*46)):0,label=new Date(d.start).toISOString().slice(5,10);
+     return '<div class="apx-pnl-col" title="'+esc(label+' UTC · '+(recorded?apexRecordedMoney(d.net,currency):'No deals recorded; P/L unavailable'))+'"><div class="apx-pnl-track"><i class="'+(d.net<0?'loss':'gain')+'" style="height:'+h+'%;'+(d.net<0?'top:50%':'bottom:50%')+'"></i></div><small>'+esc((i===6?'24h':label)+(recorded?'':' · —'))+'</small></div>';
+   }).join('')+'</div></div>';
+ }
+ return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Recorded Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&Number.isFinite(p.asOf)?' · Updated '+esc(new Date(p.asOf).toISOString().slice(11,16))+' UTC':'')+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
+}
 function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
- return '<div class="apx-work">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
  +(STATE.refreshFailed?'<div class="apx-offline" role="status"><span>Unable to refresh MT5. Values shown are from the last update.</span></div>':!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
- +'<section class="apx-panel"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
- +'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
+ +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc(live&&Number.isFinite(a.leverage)?'Broker leverage (reported): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
+ +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeDownload(release){
  return release.available
@@ -1013,7 +1039,7 @@ async function saveDashboardControl(path, patch, apply){
   var license=STATE.me.license?.key;
   var epoch=++STATE.refreshEpoch;
   STATE.controlSaving=true;
-  document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
+  document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss,#apx-virtual-leverage').forEach(function(el){el.disabled=true;});
   try{
     var revision=STATE.me.control?.desired?.revision;
     var payload=STATE.me.candidate?.mode==='APEX4_NATIVE_BASKET'&&Number.isSafeInteger(revision)?{...patch,expectedRevision:revision}:patch;
@@ -1030,11 +1056,11 @@ async function saveDashboardControl(path, patch, apply){
   if(epoch!==STATE.refreshEpoch||!STATE.me)return;
   renderStatusPills();
   if(STATE.page==='dashboard')renderPage();
-  if(STATE.controlUncertain)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
+  if(STATE.controlUncertain)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss,#apx-virtual-leverage').forEach(function(el){el.disabled=true;});
   refreshMe();
 }
 function markCommandPending(me,reply){
-  if(me.control?.receipt)Object.assign(me.control.receipt,{inSync:false,armedInSync:false,strategyInSync:false,stopLossInSync:false});
+  if(me.control?.receipt)Object.assign(me.control.receipt,{inSync:false,armedInSync:false,strategyInSync:false,stopLossInSync:false,virtualLeverageInSync:false});
   if(me.candidate?.receipt)me.candidate.receipt.inSync=false;
   if(me.control?.desired&&Number.isSafeInteger(reply?.commandRevision))me.control.desired.revision=reply.commandRevision;
 }
@@ -1052,6 +1078,11 @@ function wireDashboardControls(){
     var value=stopLoss.value;
     saveDashboardControl('/api/session/native-stop-loss',{stopLoss:value},function(me,reply){me.candidate.stopLoss=reply.stopLoss||value;markCommandPending(me,reply);});
   };
+  var leverage=document.getElementById('apx-virtual-leverage');
+  if(leverage)leverage.onchange=function(){
+    var value=Number(leverage.value);
+    saveDashboardControl('/api/session/native-virtual-leverage',{virtualLeverage:value},function(me,reply){me.candidate.virtualLeverage=reply.virtualLeverage??value;markCommandPending(me,reply);});
+  };
   var copy=document.getElementById('apx-copy-license');if(copy)copy.onclick=function(){var key=STATE.me?.license?.key;if(key&&navigator.clipboard)navigator.clipboard.writeText(key).then(function(){toast('License copied');}).catch(function(){toast('Select and copy the license key',true);});};
   var t=document.getElementById('arm-toggle');
   if(t)t.onchange=function(){
@@ -1062,7 +1093,7 @@ function wireDashboardControls(){
       markCommandPending(me,reply);
     });
   };
-  if(STATE.controlUncertain||STATE.controlSaving)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
+  if(STATE.controlUncertain||STATE.controlSaving)document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss,#apx-virtual-leverage').forEach(function(el){el.disabled=true;});
 }
 
 // ---------- Campaigns ----------

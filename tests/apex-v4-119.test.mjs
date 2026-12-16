@@ -127,6 +127,10 @@ test('pinned candidate integrates broker reconciliation, filters, control and re
     assert.match(rejection,/TRADE_RETCODE_INVALID_FILL/);
     assert.doesNotMatch(rejection,/TRADE_RETCODE_TIMEOUT|TRADE_RETCODE_PLACED/);
     assert.match(manage,/ApexReconcileSendIntent\(\);/);
+    assert.match(e,/ApexSupportedAccountCurrency\(\)/);
+    assert.match(e,/double ceiling=ApexVirtualCeiling\(price,requestedCeiling\)/);
+    assert.match(e,/double clip=MathMin\(ceiling,SymbolInfoDouble\(_Symbol,SYMBOL_VOLUME_MIN\)\)/);
+    assert.match(outlook,/apexVirtualLeverage=leverageWire/);
     assert.match(e,/HistoryOrderSelect\(ticket\)/);
     assert.match(e,/HistoryOrderGetString\(ticket,ORDER_COMMENT\)!=expected/);
     assert.match(manage,/PositionOpen\(_Symbol,type,volume,price,sl,0\.0,sendComment\)/);

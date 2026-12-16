@@ -145,3 +145,22 @@ test('native market analysis stays on Trades and does not render on Home',()=>{
  assert.doesNotMatch(trades,/id="apx-outlook-toggle"/);
  assert.match(app.pageCampaigns({...me,candidate:{mode:'APEX4_NATIVE_BASKET',fresh:false,basket:null}}),/Nothing is inferred/);
 });
+
+test('native performance shows verified receipt totals, exact currency, seven bins and missing states',()=>{
+ const {app}=browserFunctions(),now=Date.UTC(2026,11,16,10);
+ const me={...sample,candidate:{mode:'APEX4_NATIVE_BASKET',fresh:true,virtualLeverage:200,basket:{currency:'UST',equity:201.36}},performance:{status:'RECORDED',currency:'UST',asOf:now,day:{net:12.5,deals:3,closes:2},week:{net:-8.25,deals:16,closes:8},daily:Array.from({length:7},(_,i)=>({start:now-(7-i)*86400000,net:i-3,deals:1}))}};
+ const out=app.pageDashboard(me);
+ assert.match(out,/Last 24 hours/);assert.match(out,/Last 7 days/);
+ assert.match(out,/\+12\.50 UST/);assert.match(out,/−8\.25 UST/);
+ assert.equal((out.match(/class="apx-pnl-col"/g)||[]).length,7);
+ assert.match(out,/value="200" selected/);
+ const missing=app.pageDashboard({...me,performance:{status:'CURRENCY_UNVERIFIED'}});
+ assert.match(missing,/currencies are missing or inconsistent/);
+ assert.doesNotMatch(missing,/\+12\.50/);
+});
+
+test('native Apex keeps AI centered between Trades and History with notification access intact',()=>{
+ assert.match(html,/nativeV4\?\['dashboard','campaigns','ai','history','settings'\]\.map/);
+ assert.match(html,/id="shell-notifications"/);
+ assert.match(html,/location.hash='#notifications'/);
+});

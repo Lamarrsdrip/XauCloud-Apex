@@ -198,3 +198,35 @@ test('persists paired initial-open broker evidence and forwards it only on the m
     assert.equal(r.initialPositionOrderId,undefined);
   }
 });
+
+test('performance counts full rolling receipt ledger, costs, partial exits and pending/delivered once',async t=>{
+ const {create}=await setup(t),store=create();
+ const rows=Array.from({length:110},(_,i)=>row({dealId:String(10000+i),accountCurrency:'USD',entry:'CLOSE',profit:2,commission:-.1,swap:-.2,fee:-.2,occurredAtMs:now-1000-i,remainingPositionVolume:.1}));
+ rows.push(row({dealId:'20001',accountCurrency:'USD',occurredAtMs:now-2*86400000,commission:-2}));
+ rows.push(row({dealId:'20002',accountCurrency:'USD',occurredAtMs:now-8*86400000,profit:100}));
+ for(let i=0;i<rows.length;i+=20)await store.record(a,rows.slice(i,i+20));
+ await store.drain(a,durableAccept,{max:20});
+ const p=await store.performance(a);
+ assert.equal(p.status,'RECORDED');assert.equal(p.currency,'USD');
+ assert.equal(p.day.deals,110);assert.equal(p.day.closes,110);
+ assert.ok(Math.abs(p.day.net-165)<1e-8);assert.ok(Math.abs(p.week.net-163)<1e-8);
+ assert.equal(p.week.deals,111);assert.equal(p.daily.length,7);
+ assert.equal((await store.performance({...a,account:'4294967293'})).status,'NO_RECEIPTS');
+});
+test('performance does not silently combine currencies',async t=>{
+ const {create}=await setup(t),store=create();
+ await store.record(a,[row({accountCurrency:'USD'}),row({dealId:'9007199254740994',accountCurrency:'UST'})]);
+ assert.equal((await store.performance(a)).status,'CURRENCY_UNVERIFIED');
+});
+
+test('an empty 24-hour period is unavailable, distinct from a recorded zero',async t=>{
+ const {create}=await setup(t);
+ const store=create(), day=86400000;
+ await store.record(a,[row({accountCurrency:'USD',occurredAtMs:now-6*day,profit:1,commission:-1})]);
+ const p=await store.performance(a);
+ assert.equal(p.status,'RECORDED');
+ assert.equal(p.day.deals,0);assert.equal(p.day.net,null);
+ assert.equal(p.daily[6].net,null);
+ assert.equal(p.week.deals,1);assert.equal(p.week.net,0);
+ assert.equal(p.daily.find(bin=>bin.deals===1).net,0);
+});

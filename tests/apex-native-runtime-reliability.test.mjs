@@ -53,7 +53,7 @@ test("matching values do not acknowledge a new or legacy command",()=>{
   assert.equal(nativeControlReceipt(s,5,{armed:true},"BOTH","SL100").inSync,false);
   assert.equal(nativeControlReceipt(s,4,{armed:true},"BOTH","SL50").inSync,false);
   assert.equal(nativeControlReceipt(s,4,{armed:true},"BOTH","SL100").inSync,true);
-  assert.deepEqual(nativeControlReceipt({...s,controlRevisionSupported:false},4,{armed:true},"BOTH","SL100"),{supported:false,appliedRevision:null,inSync:false,armedInSync:false,strategyInSync:false,stopLossInSync:false});
+  assert.deepEqual(nativeControlReceipt({...s,controlRevisionSupported:false},4,{armed:true},"BOTH","SL100"),{supported:false,appliedRevision:null,inSync:false,armedInSync:false,strategyInSync:false,stopLossInSync:false,virtualLeverageInSync:false});
 });
 
 test("a confirmed pause is not confirmation of an unapplied strategy or stop",()=>{

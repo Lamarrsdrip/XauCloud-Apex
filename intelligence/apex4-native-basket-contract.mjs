@@ -71,6 +71,8 @@ export function nativeBasketStatus(input,now,armed){
   environment:NATIVE_ACCOUNT_MODES.includes(input.environment)?input.environment:null,
   currency:typeof input.currency==='string'&&/^[A-Z][A-Za-z0-9]{2,11}$/.test(input.currency)?input.currency:null,
   leverage:Number.isSafeInteger(input.leverage)&&input.leverage>0?input.leverage:null,
+  virtualLeverageControl:input.virtualLeverageControl===true,
+  virtualLeverage:NATIVE_VIRTUAL_LEVERAGES.includes(input.virtualLeverage)?input.virtualLeverage:null,
   quote:input.quote&&Number.isFinite(input.quote.bid)&&Number.isFinite(input.quote.ask)&&input.quote.bid>0&&input.quote.ask>=input.quote.bid&&Number.isSafeInteger(input.quote.atMs)&&input.quote.atMs<=now+2000&&now-input.quote.atMs<=3000?{bid:input.quote.bid,ask:input.quote.ask,atMs:input.quote.atMs}:null,
   entrySource:typeof input.entrySource==='string'?input.entrySource.slice(0,100):null,
   diagnostic:typeof input.diagnostic==='string'?input.diagnostic.slice(0,200):null,
@@ -89,6 +91,8 @@ export const NATIVE_STRATEGIES=Object.freeze(['OUTLOOK','BOTH','PULLBACK','OFF']
 export const NATIVE_ACCOUNT_MODES=Object.freeze(['REAL','DEMO']);
 export function nativeStrategy(value,fallback='PULLBACK'){return value==null?'BOTH':NATIVE_STRATEGIES.includes(value)?value:fallback;}
 // Dashboard stop loss for Apex baskets. 100 pips is the default.
+export const NATIVE_VIRTUAL_LEVERAGES=Object.freeze([0,100,200,500]);
+export function nativeVirtualLeverage(value){return NATIVE_VIRTUAL_LEVERAGES.includes(value)?value:0;}
 export const NATIVE_STOP_LOSSES=Object.freeze(['SL100','SL50','NONE']);
 export function nativeStopLoss(value){return NATIVE_STOP_LOSSES.includes(value)?value:'SL100';}
 // stopLoss is appended only for terminals that report stopLossControl (4.116+);

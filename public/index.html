@@ -625,7 +625,7 @@ function nativeStopLossControl(c,synced){
 function nativeVirtualLeverageControl(c,synced){
  var value=c.virtualLeverage??0;
  var note=c.fresh&&c.virtualLeverageControl!==true?'Upgrade Apex to apply a virtual cap.':synced&&c.appliedVirtualLeverage===value?'MT5 confirmed for new orders.':'Saved preference; waiting for MT5 acknowledgment.';
- return '<div class="apx-line"><div><strong>Virtual leverage</strong><p>Exposure cap, not broker leverage. '+esc(note)+'</p></div><select id="apx-virtual-leverage" aria-label="Virtual leverage" style="width:auto;min-width:140px">'
+ return '<div class="apx-line"><div><strong>Virtual leverage</strong><p>'+esc((c.basket?.eaVersion==='4.120'?'Sizes each order, not the signal. Broker leverage is unchanged. ':'Exposure cap, not broker leverage. ')+note)+'</p></div><select id="apx-virtual-leverage" aria-label="Virtual leverage" style="width:auto;min-width:140px">'
  +[0,100,200,500].map(function(k){return '<option value="'+k+'" '+(k===value?'selected':'')+'>'+(k===0?'Broker default':'1:'+k)+'</option>';}).join('')+'</select></div>';
 }
 function nativeBasketCard(c){

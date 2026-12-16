@@ -9,6 +9,7 @@ const CLOCK_SKEW_MS = 120_000;
 const fileId = /^[a-f0-9]{64}$/;
 const sha = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+export const nativeDealLicenseDigest = license => sha(['APEX_NATIVE_LICENSE_V1', String(license).trim().toUpperCase()]);
 
 function fail(message, status = 400) {
   return Object.assign(new Error(message), { httpStatus: status });
@@ -37,6 +38,7 @@ function normalizeScope(scope) {
     throw fail('INVALID_DEAL_SERVER');
   return {
     scopeId: sha([scope.license.trim().toUpperCase(), brokerServer, positiveId(scope.account, 'ACCOUNT'), symbol(scope.symbol), positiveId(scope.magic, 'MAGIC')]),
+    licenseDigest: nativeDealLicenseDigest(scope.license),
     account: scope.account, brokerServer, symbol: symbol(scope.symbol), magic: positiveId(scope.magic, 'MAGIC'),
   };
 }
@@ -114,6 +116,7 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
   if (!dataDir) throw new TypeError('native receipt dataDir required');
   const root = path.join(dataDir, 'apex-native-deals');
   const draining = new Set();
+  let scanAfter = null, allDraining = false;
   const dirFor = scope => path.join(root, scope.scopeId);
 
   function verifiedReceipt(scope, item, id) {
@@ -132,6 +135,10 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
       if (prior && !same(prior, item)) throw fail('NATIVE_DEAL_RECEIPT_CONFLICT', 409);
       byId.set(item.eventId, item);
     }
+    const { scopeId: ignored, ...locator } = scope;
+    const meta = path.join(dirFor(scope), 'scope.json');
+    if (!await createExclusive(meta, JSON.stringify(locator)) && !same(locator, await readJson(meta)))
+      throw fail('NATIVE_DEAL_SCOPE_CONFLICT', 409);
     const saved = [];
     for (const receipt of byId.values()) {
       const base = path.join(dirFor(scope), receipt.eventId);
@@ -211,5 +218,45 @@ export function createNativeDealReceipts({ dataDir, clock = Date.now } = {}) {
     } finally { draining.delete(scope.scopeId); }
   }
 
-  return { record, drain };
+  // Sweep durable scopes even after a terminal lease expires or the owner
+  // rebinds. Resolve the digest via trusted records; never take licence or
+  // identity information from a terminal claiming another scope.
+  async function drainAll(resolveLicense, publish, { limit = 50, scopeLimit = 50 } = {}) {
+    if (typeof resolveLicense !== 'function' || typeof publish !== 'function')
+      throw new TypeError('native receipt worker callbacks required');
+    if (allDraining) return { status: 'BUSY', scanned: 0, delivered: 0, failed: 0, unresolved: 0 };
+    allDraining = true;
+    let scanned = 0, delivered = 0, failed = 0, unresolved = 0;
+    let budget = Number.isSafeInteger(limit) ? Math.max(1, Math.min(100, limit)) : 50;
+    const scopesCap = Number.isSafeInteger(scopeLimit) ? Math.max(1, Math.min(100, scopeLimit)) : 50;
+    try {
+      let dirs;
+      try { dirs = await fs.readdir(root, { withFileTypes: true }); }
+      catch (e) { if (e?.code !== 'ENOENT') throw e; dirs = []; }
+      const ids = dirs.filter(e => e.isDirectory() && fileId.test(e.name)).map(e => e.name).sort();
+      const head = scanAfter ? ids.findIndex(id => id > scanAfter) : 0;
+      const slots = head > 0 ? ids.slice(head).concat(ids.slice(0, head)) : ids;
+      for (const scopeId of slots.slice(0, scopesCap)) {
+        if (budget <= 0) break;
+        scanAfter = scopeId; scanned++;
+        try {
+          const d = path.join(root, scopeId);
+          if (!(await fs.readdir(d)).some(name => name.endsWith('.pending.json'))) continue;
+          const locator = await readJson(path.join(d, 'scope.json'));
+          if (!locator || !fileId.test(locator.licenseDigest || '')) { unresolved++; continue; }
+          const license = await resolveLicense({ ...locator });
+          if (typeof license !== 'string' || nativeDealLicenseDigest(license) !== locator.licenseDigest) { unresolved++; continue; }
+          const input = { ...locator, license };
+          if (normalizeScope(input).scopeId !== scopeId) { unresolved++; continue; }
+          const outcome = await drain(input, (receipt, meta) => publish(receipt, { ...meta, license }), { max: budget });
+          delivered += outcome.delivered;
+          failed += outcome.failed;
+          budget -= Math.max(1, outcome.delivered + outcome.failed);
+        } catch { failed++; budget--; }
+      }
+      return { status: failed || unresolved ? 'RETRY_NEEDED' : 'OK', scanned, delivered, failed, unresolved };
+    } finally { allDraining = false; }
+  }
+
+  return { record, drain, drainAll };
 }

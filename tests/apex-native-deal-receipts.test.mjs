@@ -173,3 +173,28 @@ test('receipt replay preserves scope-attested provenance and shows private deliv
   assert.deepEqual(await restart.recent({...a,account:'22'}),[]);
   await assert.rejects(restart.record({...a,environment:'LIVE'},[partial]),/NATIVE_DEAL_RECEIPT_CONFLICT/);
 });
+
+test('persists paired initial-open broker evidence and forwards it only on the matching OPEN',async t=>{
+  const {create}=await setup(t);
+  const opening=row();
+  const proof={initialPositionDealId:opening.dealId,initialPositionOrderId:opening.positionId};
+  const add=row({dealId:'9007199254740994',occurredAtMs:now-900});
+  const close=row({dealId:'9007199254740995',entry:'CLOSE',occurredAtMs:now-800,remainingPositionVolume:0});
+  for(const invalid of [
+    {...opening,initialPositionDealId:opening.dealId},
+    {...opening,initialPositionOrderId:opening.positionId},
+    {...opening,...proof,initialPositionOrderId:'9007199254741999'},
+    {...opening,...proof,initialPositionOrderId:Number(opening.positionId)},
+    {...add,...proof},
+    {...close,initialPositionDealId:close.dealId,initialPositionOrderId:close.positionId},
+  ]) await assert.rejects(()=>create().record(a,[invalid]),/INVALID_DEAL_INITIAL/);
+  await create().record(a,[{...opening,...proof},add,close]);
+  const deliveries=[];
+  assert.equal((await create().drain(a,async r=>{deliveries.push(r);return durableAccept(r)})).delivered,3);
+  assert.equal(deliveries[0].initialPositionDealId,opening.dealId);
+  assert.equal(deliveries[0].initialPositionOrderId,opening.positionId);
+  for(const r of deliveries.slice(1)){
+    assert.equal(r.initialPositionDealId,undefined);
+    assert.equal(r.initialPositionOrderId,undefined);
+  }
+});

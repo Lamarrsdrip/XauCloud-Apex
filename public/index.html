@@ -440,6 +440,7 @@ function refreshVisibleStatus(){
     if(stop)stop.textContent=NATIVE_STOP_LOSS_NAMES[c.stopLoss]||'Not reported';
     return;
   }
+  if(STATE.page==='history'&&STATE.me?.candidate?.mode==='APEX4_NATIVE_BASKET')return;
   if(!['dashboard','campaigns','history','learning'].includes(STATE.page)||STATE.controlSaving)return;
   var opened=Array.from(main.querySelectorAll('.hist-item.open')).map(function(x){return x.id;});
   var details=Array.from(main.querySelectorAll('details')).map(function(x){return x.open;});
@@ -539,7 +540,7 @@ function renderPage(){
   wireDashboardControls();
   if (STATE.page==='dashboard')wireOverviewControls();
   if(STATE.page==='learning')loadLearningLedger();
-  if (STATE.page==='history')wireHistoryControls();
+  if (STATE.page==='history'){wireHistoryControls();wireNativeDealHistory();}
   if (STATE.page==='account'){
     var setup=document.getElementById('account-setup-link');
     if(setup)setup.addEventListener('click',function(){openSettings('setup');});
@@ -590,8 +591,8 @@ function nativeStrategyControls(me){
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Saved preference. Pausing blocks new orders once MT5 applies it; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
  +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
- +nativeStopLossControl(c,synced)
- +'<p class="apx-muted">MT5 last reported: '+esc(terminalStatus)+'</p><p class="apx-muted" role="status">'+esc(controlNote)+'</p></section>';
+ +nativeStopLossControl(c,!STATE.refreshFailed&&c.fresh&&receipt?.stopLossInSync===true)
+ +'<p class="apx-muted">MT5 last reported: '+esc(terminalStatus)+(!STATE.refreshFailed&&c.fresh&&receipt?.armedInSync===true?' · Auto trading preference confirmed':'')+'</p><p class="apx-muted" role="status">'+esc(controlNote)+'</p></section>';
 }
 var NATIVE_STOP_LOSS_NAMES={SL100:'100 pips',SL50:'50 pips',NONE:'No stop loss'};
 function nativeStopLossControl(c,synced){
@@ -1014,15 +1015,17 @@ async function saveDashboardControl(path, patch, apply){
   STATE.controlSaving=true;
   document.querySelectorAll('#arm-toggle,#apx-outlook-toggle,#apx-pullback-toggle,#apx-stop-loss').forEach(function(el){el.disabled=true;});
   try{
-    var reply=await api(path,{method:'POST',body:patch,signal:AbortSignal.timeout(6500)});
+    var revision=STATE.me.control?.desired?.revision;
+    var payload=STATE.me.candidate?.mode==='APEX4_NATIVE_BASKET'&&Number.isSafeInteger(revision)?{...patch,expectedRevision:revision}:patch;
+    var reply=await api(path,{method:'POST',body:payload,signal:AbortSignal.timeout(6500)});
     if(epoch!==STATE.refreshEpoch||!STATE.me||license!==STATE.me.license?.key)return;
     apply(STATE.me,reply);
     toast('Saved. Check MT5 status for confirmation.');
   }catch(e){
     if(epoch!==STATE.refreshEpoch||!STATE.me||license!==STATE.me.license?.key)return;
     // Network timeout or server failure can happen after persistence.
-    STATE.controlUncertain=!e.status||e.status>=500;
-    toast(STATE.controlUncertain?'Save not confirmed. Checking the server.':'Change rejected. No application confirmed.',true);
+    STATE.controlUncertain=!e.status||e.status>=500||e.status===409;
+    toast(e.status===409?'Settings changed elsewhere. Refreshing before another change.':STATE.controlUncertain?'Save not confirmed. Checking the server.':'Change rejected. No application confirmed.',true);
   }finally{STATE.controlSaving=false;}
   if(epoch!==STATE.refreshEpoch||!STATE.me)return;
   renderStatusPills();
@@ -1031,7 +1034,7 @@ async function saveDashboardControl(path, patch, apply){
   refreshMe();
 }
 function markCommandPending(me,reply){
-  if(me.control?.receipt)me.control.receipt.inSync=false;
+  if(me.control?.receipt)Object.assign(me.control.receipt,{inSync:false,armedInSync:false,strategyInSync:false,stopLossInSync:false});
   if(me.candidate?.receipt)me.candidate.receipt.inSync=false;
   if(me.control?.desired&&Number.isSafeInteger(reply?.commandRevision))me.control.desired.revision=reply.commandRevision;
 }
@@ -1064,7 +1067,7 @@ function wireDashboardControls(){
 
 // ---------- Campaigns ----------
 function pageCampaigns(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Trades','Positions and market analysis')+nativeBasketCard(me.candidate)+nativeAnalysisCard(me.candidate)+'<section class="apx-panel"><h2>Execution details</h2><div class="apx-line"><span>Total volume</span><strong>'+esc(nativePrice(me.candidate.basket?.basketLots))+'</strong></div><div class="apx-line"><span>Last filled lot</span><strong>'+esc(nativePrice(me.candidate.basket?.lastFillVolume))+'</strong></div><div class="apx-line"><span>Accepted orders</span><strong>'+esc(me.candidate.basket?.orders??'—')+'</strong></div><p class="apx-muted">Individual deal history is available in MetaTrader.</p></section></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('Trades','Positions and market analysis')+nativeBasketCard(me.candidate)+nativeAnalysisCard(me.candidate)+'<section class="apx-panel"><h2>Execution details</h2><div class="apx-line"><span>Total volume</span><strong>'+esc(nativePrice(me.candidate.basket?.basketLots))+'</strong></div><div class="apx-line"><span>Last filled lot</span><strong>'+esc(nativePrice(me.candidate.basket?.lastFillVolume))+'</strong></div><div class="apx-line"><span>Accepted orders</span><strong>'+esc(me.candidate.basket?.orders??'—')+'</strong></div><p class="apx-muted">See <a href="#history">recent broker deals</a> in Apex or the complete statement in MetaTrader.</p></section></div>';
 
   var html='<div class="desk-page-head"><div><span class="overview-eyebrow">WORKSPACE / EXECUTION</span><h1 class="page-title">Trades</h1><p>Active positions and campaign management.</p></div><a class="btn btn-ghost desk-action" href="#history">Trade history ↗</a></div>';
   if(!me.dataAvailable)return html+dataUnavailableCard(me);
@@ -1075,8 +1078,37 @@ function pageCampaigns(me){
 }
 
 // ---------- History ----------
+function nativeDealHistoryRows(payload){
+  if(payload?.status==='WAITING_FOR_TERMINAL')return '<p>Connect a supported MT5 terminal to receive broker deals.</p>';
+  if(payload?.status!=='AVAILABLE'||!Array.isArray(payload.deals))return '<p>Deal history is unavailable. Try refreshing.</p>';
+  if(!payload.deals.length)return '<p>No broker deal receipts have arrived for this Apex chart yet.</p>';
+  return payload.deals.map(function(row){
+    var close=row.entry==='CLOSE';
+    var result=close?(row.finalCloseCertified?'Final close':row.remainingPositionVolume>0?'Partial close':'Close · finality unverified'):'Open';
+    var net=[row.profit,row.commission,row.swap,row.fee].every(Number.isFinite)?row.profit+row.commission+row.swap+row.fee:null;
+    var money=close&&row.accountCurrency&&net!==null?' · Deal P/L '+nativeMoney(net,row.accountCurrency):'';
+    var when=Number.isSafeInteger(row.occurredAtMs)?new Date(row.occurredAtMs).toISOString().replace('T',' ').slice(0,19)+' UTC':'Time unavailable';
+    return '<div class="apx-line"><div><strong>'+esc(result+' · '+row.symbol+' '+row.side)+'</strong><p>'+esc(when+' · Position '+row.positionId+' · Deal '+row.dealId)+'</p><p>'+esc(row.bridgeStatus==='ACCEPTED'?'Accepted by XauCloud':'Saved in Apex · XauCloud delivery not confirmed')+'</p></div><span>'+esc(nativePrice(row.price)+' · '+row.volume+' lots'+money)+'</span></div>';
+  }).join('');
+}
+function wireNativeDealHistory(){
+  var button=document.getElementById('native-deal-refresh'), panel=document.getElementById('native-deal-results');
+  if(!button||!panel)return;
+  var license=STATE.me?.license?.key;
+  var load=async function(){
+    button.disabled=true;
+    try{
+      var payload=await api('/api/session/native-deals',{signal:AbortSignal.timeout(6500)});
+      if(panel.isConnected&&license===STATE.me?.license?.key)panel.innerHTML=nativeDealHistoryRows(payload);
+    }catch(e){
+      if(panel.isConnected&&license===STATE.me?.license?.key)panel.innerHTML='<p>Deal history is unavailable. Try refreshing.</p>';
+    }finally{button.disabled=false;}
+  };
+  button.onclick=load;
+  load();
+}
 function pageHistory(me){
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<h1 class="page-title">Native basket history</h1><div class="card"><p>Native deal-level history is not yet connected. Review actual deal history in MT5; the legacy campaign ledger is a different strategy.</p></div>';
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET')return '<div class="apx-work">'+nativeHead('History','Recent deal receipts from your connected Apex terminal')+'<section class="apx-panel"><div class="apx-line"><h2>Broker deals</h2><button id="native-deal-refresh" class="apx-action" type="button">Refresh</button></div><p class="apx-muted">Shows up to 50 recently recorded deals for the current broker account and Apex chart. This is not your complete MT5 statement.</p><div id="native-deal-results" aria-live="polite">Loading deal receipts…</div></section></div>';
 
   var html = '<h1 class="page-title">Trade history</h1><p class="page-sub">Review previous Apex campaigns and their outcomes.</p>'
     +'<div style="display:flex;justify-content:flex-end;margin-bottom:16px"><button class="text-link" type="button" id="history-insights-link">View trade insights →</button></div>';

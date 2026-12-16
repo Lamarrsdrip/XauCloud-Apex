@@ -15,6 +15,7 @@ on:
       - 'tests/apex_brain.test.mjs'
       - 'tests/apex_archive.test.mjs'
       - 'tests/browser-apex-ui.mjs'
+      - 'tests/browser-apex-refresh.mjs'
       - 'tests/astra*.test.mjs'
       - 'ea/**'
       - 'scripts/build-apex-v4-production.mjs'
@@ -49,6 +50,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-apex-ui.mjs
+      - run: node tests/browser-apex-refresh.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: apex-browser-screenshots

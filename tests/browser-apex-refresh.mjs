@@ -8,7 +8,7 @@ const state={license:{key:'TEST-APEX',status:'ACTIVE',account:'123'},mt5:{status
   basket:{equity:201.92,balance:201.92,freeMargin:199.94,floatingPL:1.55,currency:'UST',broker:'Bybit-Live-4'}},
  control:{desired:{armed:true,revision:7},receipt:{supported:true,inSync:true,virtualLeverageInSync:true}},
  performance:{status:'WAITING_FOR_REPORT_SCOPE'}};
-for(const engine of [webkit,chromium]){
+for(const engine of process.env.CI?[chromium]:[webkit,chromium]){
  const browser=await engine.launch();
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});

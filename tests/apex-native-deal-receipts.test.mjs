@@ -123,3 +123,25 @@ test('worker drains persisted inactive/rebound scopes via trusted licence digest
   assert.equal(two.delivered,1);
   assert.deepEqual(seen.sort((x,y)=>x.account.localeCompare(y.account)),[a,b].map(({account,license})=>({account,license})));
 });
+
+test('preserves currency and exact closure certificate through persisted delivery, rejecting contradictory evidence',async t=>{
+  const {create}=await setup(t);
+  const opening=row({accountCurrency:'USD'});
+  const close=row({dealId:'9007199254740995',entry:'CLOSE',accountCurrency:'USD',
+    remainingPositionVolume:0,positionDealIds:[opening.dealId,'9007199254740995']});
+  for(const invalid of [
+    {...close,accountCurrency:'$USD'},
+    {...close,remainingPositionVolume:0.23},
+    {...close,positionDealIds:[close.dealId,close.dealId]},
+    {...close,positionDealIds:[close.dealId,opening.dealId]},
+    {...close,positionDealIds:[Number(opening.dealId),close.dealId]},
+    {...opening,positionDealIds:[opening.dealId,close.dealId]},
+    {...close,positionDealIds:[...Array(128)].map((_,i)=>String(i+1)).concat(close.dealId)},
+  ]) await assert.rejects(()=>create().record(a,[invalid]),/INVALID_DEAL_/);
+  await create().record(a,[opening,close]);
+  const receipts=[];
+  assert.equal((await create().drain(a,async receipt=>{receipts.push(receipt);return durableAccept(receipt)})).delivered,2);
+  assert.equal(receipts[0].accountCurrency,'USD');
+  assert.equal(receipts[0].positionDealIds,undefined);
+  assert.deepEqual(receipts[1].positionDealIds,close.positionDealIds);
+});

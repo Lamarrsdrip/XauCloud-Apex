@@ -27,7 +27,7 @@ test('isolated Apex server handles controls, terminal receipt and durable broker
     r=await post('/api/apex/v4/native-outlook?control=1',{...terminal,terminalArmed:true,controlRevision:1});
     assert.equal(r.status,200);await r.text();
     r=await fetch(origin+'/api/auth/me',{headers:{cookie}});
-    const me=await r.json();assert.deepEqual(me.control.receipt,{supported:true,appliedRevision:1,inSync:true,armedInSync:true,strategyInSync:true,stopLossInSync:true});
+    const me=await r.json();assert.deepEqual(me.control.receipt,{supported:true,appliedRevision:1,inSync:true,armedInSync:true,strategyInSync:true,stopLossInSync:true,virtualLeverageInSync:true});
     const balances={profit:0,commission:0,swap:0,fee:0};
     const deal={dealId:'1001',positionId:'1001',symbol:'XAUUSD',magic:'90260890',entry:'OPEN',side:'BUY',price:3500,volume:0.1,occurredAtMs:Date.now(),...balances};
     r=await post('/api/apex/v4/native-deals',{...terminal,deals:[deal]});assert.equal(r.status,200);assert.equal(r.headers.get('x-apex-deal-ack'),'1001');assert.equal((await r.json()).status,'PERSISTED');

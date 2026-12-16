@@ -1,0 +1,37 @@
+{
+  "product": "Apex V4",
+  "eaVersion": "4.119",
+  "filename": "Apex-V4.ex5",
+  "base": {
+    "eaVersion": "4.118",
+    "productionSources": {
+      "Apex-V4-Engine.mqh": "087f8d56ebbbf2239480e3931c082239a2a054b7043a79347158c339636565e6",
+      "Apex-V4-Evidence.mqh": "a76a27c7d5c3e70627c62c2cc31dcb88721c2e752c443ffccc3b1fe0856a5856",
+      "Apex-V4.mq5": "860a860336b7a0518faeefedc0356205ce373070998372085c54de6d3b2a837f",
+      "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+      "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+      "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+    }
+  },
+  "productionSources": {
+    "Apex-V4-Engine.mqh": "3351602edb932ab5880f66d42f4dc770bc537cd22b2d58544a926274d9347ab8",
+    "Apex-V4-Evidence.mqh": "a76a27c7d5c3e70627c62c2cc31dcb88721c2e752c443ffccc3b1fe0856a5856",
+    "Apex-V4.mq5": "67c3394a5f2c441a7aa695a1a2f9b8bf3e2511dbd7ae7a6b657ca64a7280937e",
+    "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8",
+    "Apex4-DealReceipts.mqh": "ef0d44c00abc4f3b8106920b1c31ff0a211e8ecf1c1a214fe0cafdee31485658"
+  },
+  "buildSourceCommit": "5549608c3905e16694734eaf8e98a462e40198df",
+  "pinnedXauCloudCommit": "fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c",
+  "compilation": {
+    "environment": "MetaEditor64 on Mac via MetaTrader 5 Wine",
+    "result": "0 errors, 0 warnings, 148795 ms elapsed, cpu='X64 Regular'",
+    "logSha256": "8a16240d144836d6293fb636deadbeff7ebc961a869f09d891664eac0fc2cdd6"
+  },
+  "binary": {
+    "sha256": "debf8bbf28876e5098d09e9026df3ee3962afdc83eba26b2b445f03d700de459",
+    "sizeBytes": 1267550,
+    "buildTimestamp": "2026-12-16T09:55:07.070519+00:00"
+  }
+}

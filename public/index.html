@@ -692,7 +692,7 @@ function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
  var lastReported=!live&&!STATE.refreshFailed&&a.observationStatus==='LAST_REPORTED';
  if(!live)b=lastReported?a:{};
- return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='CONNECTED'?'MT5 data delayed':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
  +nativeConnectionNotice(me)
  +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">'+(lastReported?'Last reported account equity':'Account equity')+'</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc(live&&Number.isFinite(a.leverage)?'Broker leverage (reported): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc((live||lastReported)&&b.broker?b.broker:me.license?.account?'MT5 account '+me.license.account:'MT5')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(live?b.floatingPL:null,b.currency))+'</strong></div></div></section>'
  +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
@@ -707,7 +707,7 @@ function nativePullbackPolicy(c){
  return flag===true?'STRONG only':flag===false?'Not limited to STRONG · other filters apply':'Not reported by MT5';
 }
 function nativeConnectionLabel(me){
- return STATE.refreshFailed?'Status unavailable':me.candidate?.fresh?'Connected':me.mt5?.status==='STALE'?'Connection delayed':'Offline';
+ return STATE.refreshFailed?'Status unavailable':me.candidate?.fresh?'Connected':me.mt5?.status==='CONNECTED'?'Connected · data delayed':me.mt5?.status==='STALE'?'Connection delayed':'Offline';
 }
 function nativeSetup(me,showDownload){
  var lic=me.license||{},c=me.candidate||{},release=me.release||{};

@@ -625,10 +625,10 @@ async function reconcileNotificationBridgeEvents(){
 //======================= config persistence ===========================
 // APEX-AUDIT-020: optimistic concurrency. A caller that read revision N and tries to
 // write on top of revision N+1 is refused with 409 instead of silently clobbering.
-async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision=null,strict=true}={}){
+async function saveLicenseConfig(key,partial,{bumpRevision=true,expectedRevision=null,strict=true,allowInactive=false}={}){
   if(APEX4_NATIVE_PREVIEW)return withLock('lic:'+key,async()=>{
     const lic=(await readLicenses())[key];
-    if(licenseStatusFor(lic)!=='ACTIVE')throw Object.assign(new Error('license_not_active'),{httpStatus:403});
+    if(!lic||(!allowInactive&&licenseStatusFor(lic)!=='ACTIVE'))throw Object.assign(new Error('license_not_active'),{httpStatus:403});
     const currentRevision=Number(lic.commandRevision||0);
     if(expectedRevision!==null&&expectedRevision!==currentRevision)
       throw Object.assign(new Error('revision_conflict'),{httpStatus:409,detail:{currentRevision}});
@@ -1422,7 +1422,7 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-trades-analysis-20261130',link:'command-center-style',
+        dashboardRevision:'v4-control-receipts-20261216',link:'command-center-style',
         publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
     }
 
@@ -1984,7 +1984,7 @@ const server=http.createServer(async(req,res)=>{
       if(b.accountProfile&&['NORMAL','UNLIMITED'].includes(b.accountProfile)){
         const cur=await getLicenseConfig(key);
         if(cur.accountProfile!==b.accountProfile)
-          cfgResult=await saveLicenseConfig(key,{accountProfile:b.accountProfile},{bumpRevision:true});
+          cfgResult=await saveLicenseConfig(key,{accountProfile:b.accountProfile},{bumpRevision:true,allowInactive:true});
       }
       await syncBridgeLicense(key,result.next,{resetAccount:result.clearing,queueOnFailure:true});
       if(!cfgResult)await syncBridgeConfig(key,await getLicenseConfig(key),Number(result.next.commandRevision||0),{queueOnFailure:true});

@@ -31,7 +31,7 @@ test('real approved native fallback is served and promotion preserves validated 
   assert.deepEqual((await pending.binary()).data,first);
   await assert.rejects(publish(pending,next,first),/compiled_release_is_not_approved_build/);
   assert.deepEqual((await pending.binary()).data,first);
-  assert.equal((await publish(pending,next,second)).fallback,false);
+  assert.equal((await publish(pending,next,second)).version,next.version);
   assert.deepEqual((await pending.binary()).data,second);
   assert.deepEqual((await original.binary()).data,first);
   await assert.rejects(publish(original,earlier,first),/newer_release_already_published/);

@@ -205,7 +205,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-native-overview-'+size.width+'.png'});
   await page.locator('[data-nav="settings"]:visible').click();
-  await page.getByRole('heading',{name:'Connect MT5',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'MT5 connection',exact:true}).waitFor();
   assert.equal(await page.locator('#apx-copy-license').count(),1);
   const download=page.getByRole('link',{name:'Download Apex-V4.ex5',exact:true});
   assert.equal(await download.getAttribute('href'),'/api/session/bot/download');
@@ -222,6 +222,17 @@ try{
   assert.equal(await page.locator('#apx-outlook-toggle').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.screenshot({path:'apex-native-trades-'+size.width+'.png'});
+  // Reproduce the delayed native snapshot on an already-bound account.
+  dashboard={...dashboard,candidate:{...dashboard.candidate,fresh:false,basket:null},
+    mt5:{status:'STALE',lastSeen:new Date(perfNow).toISOString()},
+    account:{...dashboard.account,observationStatus:'LAST_REPORTED',equity:201.36,balance:201.47,currency:'UST',freeMargin:null}};
+  await page.goto('https://apex.test/');
+  await page.getByText('Last reported account equity',{exact:true}).waitFor();
+  await page.getByText('Connection delayed',{exact:true}).waitFor();
+  await page.getByText('no need to enter your license again',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Connect MT5 ↗',exact:true}).count(),0);
+  assert.equal(await page.locator('#bottomnav [data-nav]').count(),5);
+  await page.screenshot({path:'apex-delayed-overview-'+size.width+'.png'});
   assert.deepEqual(errors,[]);
   await page.close();
  }

@@ -519,7 +519,9 @@ function renderStatusPills(){
   var requested=desired.armed===true;
   var mt5Label=connected?'MT5 connected':mt5==='STALE'?'Connection delayed':'MT5 offline';
   var actionLabel=!connected?'Waiting for MT5':applied.inSync!==true?'Applying changes':requested?'Trading enabled':'Trading paused';
-  if(me.candidate?.mode==='APEX4_NATIVE_BASKET'){wrap.innerHTML=pill(mt5Label,connected?'green':'gray');return;}
+  if(me.candidate?.mode==='APEX4_NATIVE_BASKET'){
+    wrap.innerHTML=connected&&!me.candidate.fresh?pill('MT5 data delayed','amber'):pill(mt5Label,connected?'green':'gray');return;
+  }
   wrap.innerHTML=pill(mt5Label,connected?'green':mt5==='STALE'?'amber':'gray')+
     pill(actionLabel,!connected?'gray':applied.inSync!==true?'amber':requested?'green':'gray');
 }
@@ -575,7 +577,7 @@ function deskMetric(label,value,tone,sub){
   return '<div class="desk-metric"><span>'+esc(label)+'</span><strong class="'+(tone||'')+'">'+esc(value)+'</strong>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>';
 }
 
-function nativeMoney(x,currency){return fmtMoney(x,currency||'USD');}
+function nativeMoney(x,currency){return currency?fmtMoney(x,currency):'—';}
 function nativePrice(x){return Number.isFinite(x)?x.toFixed(2):'—';}
 function nativeHead(title,sub){return '<header class="apx-head"><div><h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p></div></header>';}
 function nativeSwitch(id,label,checked){return '<label class="switch" title="'+esc(label)+'"><input type="checkbox" id="'+id+'" aria-label="'+esc(label)+'" '+(checked?'checked':'')+'><span class="track"></span><span class="knob"></span></label>';}
@@ -609,9 +611,9 @@ function nativeVirtualLeverageControl(c,synced){
  +[0,100,200,500].map(function(k){return '<option value="'+k+'" '+(k===value?'selected':'')+'>'+(k===0?'Broker default':'1:'+k)+'</option>';}).join('')+'</select></div>';
 }
 function nativeBasketCard(c){
- var b=c.basket||{},active=c.fresh&&b.active;
+ var b=c.basket||{},fresh=c.fresh&&!STATE.refreshFailed,active=fresh&&b.active;
  return '<section class="apx-panel apx-compact"><div class="apx-trade-title"><h2 style="margin:0">Active basket</h2><span class="apx-chip">'+esc(active?b.side:'XAUUSD')+'</span></div>'
- +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(c.fresh?'No open positions.':'Connect MT5 to see your positions.')+'</p>')
+ +(active?'<div class="apx-number '+(b.floatingPL>=0?'apx-buy':'apx-sell')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</div><div class="apx-kicker">Floating P/L</div><div class="apx-metrics"><div class="apx-metric"><small>Entry</small><strong>'+esc(nativePrice(b.anchor))+'</strong></div><div class="apx-metric"><small>Target</small><strong>'+esc(nativePrice(b.target))+'</strong></div><div class="apx-metric"><small>Positions</small><strong>'+esc(b.positions)+'</strong></div></div>':'<p class="apx-empty">'+esc(fresh?'No open positions.':'Live positions unavailable without a recent MT5 report.')+'</p>')
  +'</section>';
 }
 function nativeAnalysisCard(c){
@@ -665,7 +667,7 @@ function apexRecordedMoney(value,currency){
 }
 function nativePerformanceCard(perf){
  var p=perf||{},ok=p.status==='RECORDED',currency=p.currency;
- var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':'Performance data unavailable.';
+ var note=p.status==='NO_RECENT_RECEIPTS'?'No deals received in the last seven days.':p.status==='NO_RECEIPTS'?'Waiting for the first broker deal receipt.':p.status==='CURRENCY_UNVERIFIED'?'P/L unavailable: recorded currencies are missing or inconsistent.':p.status==='WAITING_FOR_TERMINAL'?'Connect an Apex terminal to load performance.':p.status==='WAITING_FOR_REPORT_SCOPE'?'Waiting for Apex to verify deal reporting for this account.':'Performance data unavailable.';
  function metric(label,w){var recorded=ok&&w?.deals>0,v=recorded?w.net:null;return '<div class="apx-pnl-metric"><span>'+label+'</span><strong class="'+(v>0?'apx-buy':v<0?'apx-sell':'')+'">'+esc(apexRecordedMoney(v,currency))+'</strong><small>'+esc(recorded?(w.deals+' recorded deals · '+w.closes+' exits'):ok?'No deals recorded · coverage unverified':'Awaiting data')+'</small></div>';}
  var chart='';
  if(ok&&Array.isArray(p.daily)&&p.daily.length===7){
@@ -677,11 +679,24 @@ function nativePerformanceCard(perf){
  }
  return '<section class="apx-panel apx-performance"><div class="apx-trade-title"><div><div class="apx-kicker">Performance analytics</div><h2>Recorded Realized P/L</h2></div><a class="apx-action" href="#history">View history</a></div><div class="apx-pnl-grid">'+metric('Last 24 hours',p.day)+metric('Last 7 days',p.week)+'</div>'+chart+'<p class="apx-muted">'+esc(ok?'Recorded net broker deals · includes commissions, swap and fees. Floating P/L is separate. Coverage depends on terminal receipts; not a complete account statement.':note)+(ok&&Number.isFinite(p.asOf)?' · Updated '+esc(new Date(p.asOf).toISOString().slice(11,16))+' UTC':'')+(ok&&p.undelivered?' · '+p.undelivered+' deals awaiting XauCloud delivery':'')+'</p></section>';
 }
+function nativeConnectionNotice(me){
+ if(STATE.refreshFailed)return '<div class="apx-offline" role="status"><span>Unable to refresh MT5. Live values are unavailable.</span></div>';
+ if(me.candidate?.fresh)return '';
+ var known=me.mt5?.status==='STALE'||Boolean(me.license?.account)||Boolean(me.mt5?.lastSeen);
+ if(known){
+   var seen=Date.parse(me.mt5?.lastSeen||'');
+   var detail=Number.isFinite(seen)?' Last report: '+new Date(seen).toISOString().replace('T',' ').slice(0,19)+' UTC.':'';
+   return '<div class="apx-offline" role="status"><span>'+esc('Apex has no current MT5 report. Check that Apex is running in MT5; no need to enter your license again.'+detail)+'</span><a class="apx-action" href="#settings">Connection details ↗</a></div>';
+ }
+ return '<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>';
+}
 function nativeHome(me){
  var c=me.candidate,b=c.basket||{},a=me.account||{},live=c.fresh&&!STATE.refreshFailed;
- return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
- +(STATE.refreshFailed?'<div class="apx-offline" role="status"><span>Unable to refresh MT5. Values shown are from the last update.</span></div>':!live?'<div class="apx-offline"><span>Connect your trading account</span><a class="apx-action" href="#settings">Connect MT5 ↗</a></div>':'')
- +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">Account equity</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc(live&&Number.isFinite(a.leverage)?'Broker leverage (reported): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc(live?(b.broker||'MT5'):'USD')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(b.floatingPL,b.currency))+'</strong></div></div></section>'
+ var lastReported=!live&&!STATE.refreshFailed&&a.observationStatus==='LAST_REPORTED';
+ if(!live)b=lastReported?a:{};
+ return '<div class="apx-work apx-dashboard">'+nativeHead('Overview','Gold trading · '+(STATE.refreshFailed?'Status unavailable':live?'MT5 connected':me.mt5?.status==='CONNECTED'?'MT5 data delayed':me.mt5?.status==='STALE'?'MT5 connection delayed':'MT5 offline'))
+ +nativeConnectionNotice(me)
+ +'<section class="apx-panel apx-account-hero"><div class="apx-hero"><div><div class="apx-kicker">'+(lastReported?'Last reported account equity':'Account equity')+'</div><div class="apx-number">'+esc(nativeMoney(b.equity,b.currency))+'</div><div class="apx-hero-sub">'+esc(live&&Number.isFinite(a.leverage)?'Broker leverage (reported): 1:'+a.leverage:'Broker leverage not reported')+'</div></div><span class="apx-chip">'+esc((live||lastReported)&&b.broker?b.broker:me.license?.account?'MT5 account '+me.license.account:'MT5')+'</span></div><div class="apx-metrics"><div class="apx-metric"><small>Balance</small><strong>'+esc(nativeMoney(b.balance,b.currency))+'</strong></div><div class="apx-metric"><small>Free margin</small><strong>'+esc(nativeMoney(b.freeMargin,b.currency))+'</strong></div><div class="apx-metric"><small>Open P/L</small><strong class="'+(b.floatingPL>0?'apx-buy':b.floatingPL<0?'apx-sell':'')+'">'+esc(nativeMoney(live?b.floatingPL:null,b.currency))+'</strong></div></div></section>'
  +nativePerformanceCard(me.performance)+'<div class="apx-grid">'+nativeStrategyControls(me)+nativeBasketCard(c)+'</div></div>';
 }
 function nativeDownload(release){
@@ -694,16 +709,16 @@ function nativePullbackPolicy(c){
  return flag===true?'STRONG only':flag===false?'Not limited to STRONG · other filters apply':'Not reported by MT5';
 }
 function nativeConnectionLabel(me){
- return STATE.refreshFailed?'Status unavailable':me.candidate?.fresh?'Connected':me.mt5?.status==='STALE'?'Connection delayed':'Offline';
+ return STATE.refreshFailed?'Status unavailable':me.candidate?.fresh?'Connected':me.mt5?.status==='CONNECTED'?'Connected · data delayed':me.mt5?.status==='STALE'?'Connection delayed':'Offline';
 }
 function nativeSetup(me,showDownload){
  var lic=me.license||{},c=me.candidate||{},release=me.release||{};
 
- return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">Connect MT5</h2><span class="apx-chip" data-apx-connection>'+esc(nativeConnectionLabel(me))+'</span></div>'
+ return '<section class="apx-panel"><div class="apx-trade-title"><h2 style="margin:0">MT5 connection</h2><span class="apx-chip" data-apx-connection>'+esc(nativeConnectionLabel(me))+'</span></div>'
  +'<div class="apx-kicker">Your license key</div><div class="apx-license"><code>'+esc(lic.key||'—')+'</code><button class="apx-action" id="apx-copy-license" type="button">Copy</button></div><div class="apx-line"><span class="apx-kicker">MT5 account</span><strong data-apx-account>'+esc(lic.account||'Not connected')+'</strong></div>'
  +'<div class="apx-line"><span class="apx-kicker">Connected Apex version</span><strong data-apx-version>'+esc(!STATE.refreshFailed&&c.fresh?c.basket?.eaVersion||'Not reported':'—')+'</strong></div>'
  +(showDownload?'<div class="apx-line"><strong>Apex V4</strong><div data-apx-release>'+nativeDownload(release)+'</div></div>':'')
- +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Use a USD-denominated MT5 <strong>hedging</strong> account. Attach Apex V4 to your broker’s Gold chart. Paste the key above into <strong>License key</strong>, turn on <strong>Enable Apex execution</strong> and enable Algo Trading.</li><li>Keep MT5 running. On Overview, save Auto trading and strategy preferences and check for MT5 confirmation. A saved change alone does not prove it reached MT5.</li></ol></details>'
+ +'<details><summary>Installation instructions</summary><ol><li>Install <strong>Apex-V4.ex5</strong> in MT5 → File → Open Data Folder → MQL5 → Experts.</li><li>In Tools → Options → Expert Advisors, allow WebRequest for <code>https://apex.xaucloud.io</code>.</li><li>Use an MT5 <strong>hedging</strong> account. Apex supports USD and, in V4.119, Bybit accounts reporting UST, USDT or USDX. On Bybit, use the broker’s Gold symbol, such as <strong>XAUUSD+</strong>. Set the <strong>License key</strong> on the chart and leave Algo Trading off while you verify the connection. <strong>Enable Apex execution</strong> and Algo Trading only when you are ready to trade.</li><li>Keep MT5 running. On Overview, save Auto trading and strategy preferences and check for MT5 confirmation. A saved change alone does not prove it reached MT5.</li></ol></details>'
  +'<details><summary>Switch license</summary><div class="field"><label for="f-change-license">New license key</label><input id="f-change-license" autocomplete="off" spellcheck="false" placeholder="APEX-…"></div><div id="change-license-err" class="err-box" role="alert"></div><button class="apx-action" id="change-license-btn">Switch license</button></details></section>';
 }
 
@@ -1109,6 +1124,7 @@ function pageCampaigns(me){
 
 // ---------- History ----------
 function nativeDealHistoryRows(payload){
+  if(payload?.status==='WAITING_FOR_REPORT_SCOPE')return '<p>Apex cannot verify a deal reporting scope for this account yet. Check the running Apex terminal or review the broker statement in MT5. A stale connection does not erase stored receipts.</p>';
   if(payload?.status==='WAITING_FOR_TERMINAL')return '<p>Connect a supported MT5 terminal to receive broker deals.</p>';
   if(payload?.status!=='AVAILABLE'||!Array.isArray(payload.deals))return '<p>Deal history is unavailable. Try refreshing.</p>';
   if(!payload.deals.length)return '<p>No broker deal receipts have arrived for this Apex chart yet.</p>';

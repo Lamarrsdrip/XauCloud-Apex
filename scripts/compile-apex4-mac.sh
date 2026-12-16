@@ -28,6 +28,10 @@ if [[ "$name" == "XauCloud-Apex-v4-NativeBasket-TESTER" ]]; then
 elif [[ "$name" == "Apex-V4" ]]; then
   src_dir="$(dirname "$source")"
   cp "$src_dir/Apex-V4-Engine.mqh" "$src_dir/Apex-V4-Evidence.mqh" "$build_dir/MQL5/Experts/"
+  if grep -Fq '#include "Apex4-DealReceipts.mqh"' "$src_dir/Apex-V4-Engine.mqh"; then
+    [[ -s "$src_dir/Apex4-DealReceipts.mqh" ]] || { printf '%s\n' 'Apex receipt include missing from source bundle.' >&2; exit 1; }
+    cp "$src_dir/Apex4-DealReceipts.mqh" "$build_dir/MQL5/Experts/"
+  fi
   cp -R "$src_dir/lease" "$build_dir/MQL5/Experts/lease"
 fi
 

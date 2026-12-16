@@ -660,7 +660,7 @@ function nativeHome(me){
 }
 function nativeDownload(release){
  return release.available
-  ? (release.fallback?'<span class="apx-muted">Previous approved release · v'+esc(release.expectedVersion)+' pending</span> ':'')+'<a class="apx-action" href="/api/session/bot/download" download>Download Apex V4 '+esc(release.version)+'</a>'
+  ? (release.fallback?'<span class="apx-muted">Previous approved release · v'+esc(release.expectedVersion)+' pending</span> ':'')+'<a class="apx-action" href="/api/session/bot/download" download>Download Apex-V4.ex5</a>'+(release.version?'<span class="apx-muted"> v'+esc(release.version)+'</span>':'')
   : '<span class="apx-muted">Download pending publication</span>';
 }
 function nativePullbackPolicy(c){

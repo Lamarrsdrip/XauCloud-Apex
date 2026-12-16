@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Node resolves ESM paths physically; use the real checkout path on macOS (/tmp is a symlink).
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 pin="fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c"
 mode="${1:-}"
 if [[ $# -gt 1 || ( -n "$mode" && "$mode" != "--production" && "$mode" != "--candidate-119" ) ]]; then

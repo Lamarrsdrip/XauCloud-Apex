@@ -2,8 +2,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalM10Signal } from './xaucloud/marketOutlookEvidence.ts';
 
-export const canonicalSourceCommit = 'fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c';
-export const canonicalSourceSha256 = '5be1ef095d7bf3d23c1d2cc7ee482368700bfff871a08e8f8f340a932d686d71';
+const legacyCommit = 'fc91b97e2ee88eae6b9d4e24c6d74ef522c1ec4c';
+const legacyDigest = '5be1ef095d7bf3d23c1d2cc7ee482368700bfff871a08e8f8f340a932d686d71';
+// Only deployment configuration can promote a verified build. Never trust a packet's own profile.
+const profile = process.env.APEX4_APPROVED_ENGINE_PROFILE ? JSON.parse(process.env.APEX4_APPROVED_ENGINE_PROFILE) : null;
+if (profile !== null && (!/^[a-f0-9]{40}$/.test(profile.commit) || !/^[a-f0-9]{64}$/.test(profile.sha256) ||
+    typeof profile.buildHash !== 'string' || !profile.buildHash || !/^XauCloud_v[0-9.]+$/.test(profile.eaVersion))) {
+  throw Error('Invalid approved Apex engine profile');
+}
+export const canonicalSourceCommit = profile?.commit ?? legacyCommit;
+export const canonicalSourceSha256 = profile?.sha256 ?? legacyDigest;
+const expectedBuild = profile?.buildHash ?? 'xaucloud-v6291-signal-plan-execution-20261127';
 const object = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export function normalizeNativeEvidence(packet, context) {
@@ -20,7 +29,7 @@ export function normalizeNativeEvidence(packet, context) {
 
   const m10 = packet.m10Signal, rawQuote = packet.quote;
   if (m10.primary_timeframe !== 'M10' || m10.freshness_state !== 'FRESH' ||
-      m10.build_hash !== 'xaucloud-v6291-signal-plan-execution-20261127' ||
+      m10.build_hash !== expectedBuild || (profile && m10.ea_version !== profile.eaVersion) ||
       String(m10.account) !== String(account) || m10.symbol !== packet.brokerSymbol ||
       !Number.isSafeInteger(m10.evidence_id) || m10.evidence_id < 1 ||
       !object(rawQuote) || !Number.isSafeInteger(rawQuote.atMs) || rawQuote.atMs !== packet.observedAt ||

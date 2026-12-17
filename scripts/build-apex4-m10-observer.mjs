@@ -49,7 +49,7 @@ function isolateSideEffects(source) {
   return source;
 }
 
-function emitter(source) {
+function emitter(source, commit, digest) {
   const activity = source.slice(source.lastIndexOf('void BotMonitorDecisionEvent('));
   const thesis = extract(activity, '   XAU_AdaptiveTransitionDecision pressureTd =', '   // v6.24.14 — POST-TRADE STATE');
   const readiness = extract(activity, '   string readinessJson =', '   // v6.25.0 owner directive');
@@ -94,7 +94,7 @@ ${readiness}
 ${m10}
    if(MathAbs(liveBid - tick.bid) > 0.000001 || MathAbs(liveAsk - tick.ask) > 0.000001) return;
    string packet = StringFormat(
-      "{\"schema\":\"XAUCLOUD_CANONICAL_M10_EVIDENCE_V1\",\"sourceCommit\":\"${SOURCE_COMMIT}\",\"sourceSha256\":\"${SOURCE_SHA}\","
+      "{\"schema\":\"XAUCLOUD_CANONICAL_M10_EVIDENCE_V1\",\"sourceCommit\":\"${commit}\",\"sourceSha256\":\"${digest}\","
       "\"environment\":\"%s\",\"account\":\"%I64d\",\"symbol\":\"XAUUSD\",\"brokerSymbol\":\"%s\",\"brokerServer\":\"%s\","
       "\"observedAt\":%I64d,\"htfComplete\":true,\"quote\":{\"bid\":%.8f,\"ask\":%.8f,\"atMs\":%I64d},\"m10Signal\":%s,\"entryReadiness\":%s,\"thesis\":%s}",
       replay ? "TESTER" : "DEMO", AccountInfoInteger(ACCOUNT_LOGIN), BotMonitorJsonSafe(Symbol(), 48),
@@ -127,6 +127,11 @@ ${m10}
 export async function generateObserver(sourceDir, outputDir) {
   const raw = await readPinned(join(sourceDir, 'XauCloud.mq5'), SOURCE_SHA);
   const deps = await Promise.all(Object.entries(leaseFiles).map(async ([name, sha]) => [name, isolateSideEffects(await readPinned(join(sourceDir, 'lease', name), sha))]));
+  return writeObserver(raw,deps,outputDir,SOURCE_COMMIT,SOURCE_SHA);
+}
+
+export function isolateDependency(source){return isolateSideEffects(source);}
+export async function writeObserver(raw,deps,outputDir,commit,digest) {
   let source = isolateSideEffects(raw);
   source = replaceOnce(source, '#include <Trade\\Trade.mqh>', '#include "Apex4-M10-Observer-Safety.mqh"');
   source = replaceOnce(source, 'CTrade        trade;', 'Apex4ObserverTrade trade;');
@@ -161,7 +166,7 @@ export async function generateObserver(sourceDir, outputDir) {
   await mkdir(join(outputDir, 'lease'), { recursive: true });
   await Promise.all(deps.map(([name, contents]) => writeFile(join(outputDir, 'lease', name), contents)));
   await copyFile(new URL('Apex4-M10-Observer-Safety.mqh', eaRoot), join(outputDir, 'Apex4-M10-Observer-Safety.mqh'));
-  await writeFile(join(outputDir, OBSERVER), '// Generated evidence-only derivative of XauCloud '+SOURCE_COMMIT+' SHA-256 '+SOURCE_SHA+'\n'+source+emitter(raw));
+  await writeFile(join(outputDir, OBSERVER), '// Generated evidence-only derivative of XauCloud '+commit+' SHA-256 '+digest+'\n'+source+emitter(raw,commit,digest));
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

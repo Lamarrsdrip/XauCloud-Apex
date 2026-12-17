@@ -3,9 +3,9 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {generateObserver,OBSERVER} from './build-apex4-m10-observer.mjs';
 export const NATIVE='XauCloud-Apex-v4-NativeBasket-TESTER.mq5';
-export function nativeBasketSource(observer,{outlookReplay=false}={}) {
+export function nativeBasketSource(observer,{outlookReplay=false,version="6.291"}={}) {
   const replace=(a,b)=>{if(observer.split(a).length!==2)throw Error('Native basket anchor changed: '+a);observer=observer.replace(a,b);};
-  replace('#property version   "6.291"','#property version   "4.110"');
+  replace('#property version   "'+version+'"','#property version   "4.110"');
   // Keep inherited settings at their pinned defaults; expose only Apex inputs.
   observer=observer.replace(/^input group "[^"\n]*"\s*$/gm,'').replace(/^input (?=[^\n;]+=[^\n;]+;)/gm,'const ');
   // The inherited observer evidence knobs are still useful to researchers.

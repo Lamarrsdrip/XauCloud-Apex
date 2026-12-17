@@ -1,0 +1,42 @@
+{
+  "evidenceProfile": {
+    "commit": "14447957a7fdf83fbec7424df0ddd09a7ea1d8e5",
+    "sha256": "ce01697fffaf4e9a1fc2426ec438f646e133821e29a01c75716a89e6eafcc089",
+    "buildHash": "xaucloud-v6309-shared-outlook-decision-20261217",
+    "eaVersion": "XauCloud_v6.30.9"
+  },
+  "eaVersion": "4.122",
+  "product": "Apex V4",
+  "filename": "Apex-V4.ex5",
+  "pinnedXauCloudCommit": "14447957a7fdf83fbec7424df0ddd09a7ea1d8e5",
+  "engineVersion": "6.30.9",
+  "inputs": {
+    "XauCloud.mq5": "ce01697fffaf4e9a1fc2426ec438f646e133821e29a01c75716a89e6eafcc089",
+    "XauCloud-ApexPullback.mqh": "64308e1a8012793553465bd76288d7c0ebb71bd9dc52dfc106c61846853a55b1",
+    "XauCloud-EntryFilter.mqh": "bfe88dc50e61325cdcf84c771900c4ec3b2b4b74b042b489e4fdf85ff8aa0ec4",
+    "XauCloud-SelfOutlook.mqh": "610f7982e8f00e0b92ef45e043cc9bd60dc6b95a86a19c593935137ebac122a6",
+    "lease/XauCloudLeaseClient.mqh": "5645dd32056f1a63304944c553848640d0238fee1a142e9816ace58b9a7346f2",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+  },
+  "productionSources": {
+    "Apex-V4.mq5": "cafb2f8186423d918dd82791287d278ffb94d2ceac670edfbce1b50ac79e455e",
+    "Apex-V4-Engine.mqh": "5ea54d07575a579ef07f664f003a788ff3265ac1e065f24d4b349ae32b625879",
+    "Apex-V4-Evidence.mqh": "890373e523eb556409a10eacd091bd518a1c24f2c782292b9319a5c20b08a64a",
+    "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8",
+    "Apex4-DealReceipts.mqh": "ef0d44c00abc4f3b8106920b1c31ff0a211e8ecf1c1a214fe0cafdee31485658"
+  },
+  "buildSourceCommit": "3ad349be2edd3f922045321ec90ddf7a8d676225",
+  "compilation": {
+    "environment": "MetaEditor64 on Windows VPS",
+    "result": "0 errors, 0 warnings, 74372 ms elapsed, cpu='X64 Regular'",
+    "logSha256": "774da6a36e68f2f054fd9a0821842bf2552c2f06f21dd5a85c8d78a3663a7d6d"
+  },
+  "binary": {
+    "sha256": "6285c7c5de2b5973bad23d1d0ea1a905474396321a647144beac459048151ad8",
+    "sizeBytes": 1310540,
+    "buildTimestamp": "2026-12-17T17:11:23+00:00"
+  }
+}

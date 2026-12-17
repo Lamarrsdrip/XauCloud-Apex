@@ -74,14 +74,15 @@ test('strategy wire never provides an Outlook plan in pullback-only or paused mo
  assert.throws(()=>nativeStrategyWire({armed:true,strategy:'bad'}),/INVALID_NATIVE_STRATEGY/);
 });
 
-test('live STRONG wire closes at 21:00 UTC and does not deliver a restricted signal at midnight',()=>{
+test('live STRONG wire has no 21:00-00:00 UTC no-entry window (owner, 17 Dec 2026)',()=>{
  const makeSignal=(iso)=>({id:'strong',side:'BUY',entry:3700,grade:'STRONG',status:'ACTIONABLE',publishedAt:Date.parse(iso),expiresAt:Date.parse(iso)+60_000});
  const wire=(iso,now)=>{const signal=makeSignal(iso);return nativeStrategyWire({armed:true,strategy:'BOTH',plan:canonicalStrongBasket(signal,[0,1,21,22],now),signal,now});};
  const start=Date.parse('2026-12-01T21:00:00Z'),end=Date.parse('2026-12-02T00:00:00Z');
+ // Only the four M10 rules (checked on the server) may stop an Outlook, so the
+ // plan is delivered before, during and after the old window.
  assert.match(wire('2026-12-01T20:59:59Z',start-1),/^NATIVE\|/);
- assert.equal(wire('2026-12-01T20:59:59Z',start),'NONE|ARMED_NO_PLAN|BOTH');
- assert.equal(wire('2026-12-01T23:59:59Z',end-1),'NONE|ARMED_NO_PLAN|BOTH');
- assert.equal(wire('2026-12-01T23:59:59Z',end),'NONE|ARMED_NO_PLAN|BOTH');
+ assert.match(wire('2026-12-01T21:00:00Z',start),/^NATIVE\|/);
+ assert.match(wire('2026-12-01T23:59:59Z',end-1),/^NATIVE\|/);
  assert.match(wire('2026-12-02T00:00:00Z',end),/^NATIVE\|/);
 });
 test('native quote and strategy acknowledgment are validated rather than inferred',()=>{

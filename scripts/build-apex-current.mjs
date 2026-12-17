@@ -96,13 +96,33 @@ export async function generateCurrent(core,out,commit){
  engine=once(engine,'ApexMarketConditionBlock()', 'XAU_QaMarketConditionBlock()');
  engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120','4.122');
  const send='   string sendComment="APEX_NATIVE_BASKET";';
- // Outlook baskets: only the M10 rules (checked on the server and by XauCloud)
- // stop them. The H1 market check stays for pullbacks only.
+ // Outlook baskets: only the 4 M10 rules (checked on the server and by
+ // XauCloud) stop them. The H1 market check and the spread filter stay for
+ // pullbacks only.
  engine=once(engine,send,`   if(StringFind(apexEntrySource,"CANONICAL_STRONG_OUTLOOK")!=0 && XAU_QaMarketConditionBlock()!="")return;
-   if(SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)>InpMaxSpread)return;
+   if(StringFind(apexEntrySource,"CANONICAL_STRONG_OUTLOOK")!=0 && SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)>InpMaxSpread)return;
    if(StringFind(apexEntrySource,"NATIVE_XAUCLOUD_PULLBACK")==0 && XAU_QaApexMondayBlock(ApexEntryUtcNow())!="")return;
-   if(StringFind(apexEntrySource,"CANONICAL_STRONG_OUTLOOK")==0 && SessionTag()=="ASIA")return;
 `+send);
+ // Owner, 17 Dec 2026: only the 4 M10 rules stop an Outlook basket. No Asia
+ // guard and no 21:00-00:00 UTC window for Outlooks; pullbacks keep the window.
+ engine=once(engine,'bool ApexPullbackEpisodeExpired(',`bool ApexOutlookSource(const string source){return StringFind(source,"CANONICAL_STRONG_OUTLOOK")==0;}
+bool ApexEntryWindowClosedFor(const string source,const datetime utc)
+{
+   return ApexOutlookSource(source)?utc<=0:ApexEntryWindowClosed(utc);
+}
+bool ApexPullbackEpisodeExpired(`);
+ engine=once(engine,'   if(!ApexEntryWindowClosed(ApexEntryUtcNow()))return;\n   static ulong lastCheck=0;',
+  '   if(!ApexEntryWindowClosedFor(apexEntrySource,ApexEntryUtcNow()))return;\n   static ulong lastCheck=0;');
+ engine=once(engine,'   if(ApexEntryWindowClosed(ApexEntryUtcNow())||!ApexBasketCanStart()||apexBasketUncertain||',
+  '   if(ApexEntryWindowClosedFor(apexEntrySource,ApexEntryUtcNow())||!ApexBasketCanStart()||apexBasketUncertain||');
+ engine=once(engine,'   if(!ApexBasketCanStart()||ApexEntryWindowClosed(ApexEntryUtcNow()))\n',
+  '   if(!ApexBasketCanStart()||ApexEntryWindowClosedFor(apexEntrySource,ApexEntryUtcNow()))\n');
+ engine=once(engine,'anchor<=5||ApexEntryWindowClosed(ApexEntryUtcNow()))',
+  'anchor<=5||ApexEntryWindowClosedFor(source,ApexEntryUtcNow()))');
+ engine=once(engine,'   if(ApexEntryWindowClosed(utc)||ApexEntryWindowClosed((datetime)at))return;\n   ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"',
+  '   if(utc<=0||at<=0)return;\n   ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"');
+ engine=once(engine,'if(!ApexEntryWindowClosed((datetime)apexReplayAt)) ApexBasketStart(',
+  'if(apexReplayAt>0) ApexBasketStart(');
  const refresh=section(pullback,'void ApexXcEnsureM10()','double ApexXcWantedLots()');
  const tick='   ApexBasketConsiderNative();\n   if(apexBasketSide!=0) return;\n   if(!Apex4ObserverAllowed()) return;';
  result['Apex-V4.mq5']=once(String(result['Apex-V4.mq5']),tick,

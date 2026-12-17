@@ -26,8 +26,12 @@ test('Pullbacks use the shared Outlook market rules from the XauCloud engine',{s
  const include=source.indexOf('#include "Apex-V4-Engine.mqh"');
  for(const name of ['#define XAU_OUTLOOK_NATIVE_ORDER_GRADE','string XAU_OutlookMarketRuleBlock(','bool XAU_IsOutlookMarketRuleReason(','bool XAU_IsOwnerGateMarketReason(','bool XAU_OwnerEntryPermission('])
   assert.ok(source.indexOf(name)>0&&source.indexOf(name)<include,name);
- // Outlook baskets still need the server plan; the Asia check stays in the EA.
- assert.match(engine,/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)==0 && SessionTag\(\)=="ASIA"/);
+ // Outlook baskets: only the four M10 rules (server) stop them. No Asia-hours
+ // guard, no spread limit and no 21:00-00:00 UTC window in the EA (17 Dec 2026).
+ assert.ok(!/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)==0 && SessionTag\(\)=="ASIA"/.test(engine),'no Asia guard for Outlook baskets');
+ assert.match(engine,/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)!=0 && SymbolInfoInteger\(_Symbol,SYMBOL_SPREAD\)>InpMaxSpread\)return;/);
+ assert.match(engine,/bool ApexEntryWindowClosedFor\(/);
+ assert.match(engine,/ApexBasketStart[\s\S]{0,400}ApexEntryWindowClosedFor\(source,/);
  // The H1 market check runs for Pullbacks only, never for Outlook baskets.
  assert.match(engine,/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)!=0 && XAU_QaMarketConditionBlock\(\)!=""\)return;/);
  assert.ok(!/XAU_QaMarketConditionBlock\(\)!="" \|\|/.test(engine),'no H1 check for every basket');

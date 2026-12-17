@@ -105,8 +105,9 @@ export function nativeStrategyWire({armed,strategy,plan,signal,now=Date.now(),st
  if(stopLoss!==undefined&&!NATIVE_STOP_LOSSES.includes(stopLoss))throw Error('INVALID_NATIVE_STOP_LOSS');
  const tail=stopLoss===undefined?'':'|'+stopLoss;
  if(!armed)return 'NONE|NOT_ARMED|'+strategy+tail;
- if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal||
-    new Date(now).getUTCHours()>=21||new Date(signal.publishedAt).getUTCHours()>=21)return 'NONE|ARMED_NO_PLAN|'+strategy+tail;
+ // Owner, 17 Dec 2026: only the 4 M10 rules stop an Outlook, so the
+ // 21:00-00:00 UTC no-new-entries window no longer holds back an Outlook plan.
+ if(strategy==='OFF'||strategy==='PULLBACK'||!plan||!signal)return 'NONE|ARMED_NO_PLAN|'+strategy+tail;
  return ['NATIVE',plan.id,plan.side,plan.anchor,plan.target,Math.floor(signal.publishedAt/1000),Math.floor(signal.expiresAt/1000),strategy].join('|')+tail;
 }
 

@@ -1439,7 +1439,7 @@ const server=http.createServer(async(req,res)=>{
         configSchema:CONFIG_SCHEMA,webRequestOrigin:NATIVE_RELEASE?APEX_PUBLIC_ORIGIN:MANIFEST.webRequestOrigin,
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
-        dashboardRevision:'v4-native-reliability-20261216',runtimeSourceSha256:RUNTIME_SOURCE_SHA256,link:'command-center-style',
+        dashboardRevision:'v4-native-reliability-20261216',outlookRulesRevision:'all-grades-m10-rules-20261217',runtimeSourceSha256:RUNTIME_SOURCE_SHA256,link:'command-center-style',
         publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
     }
 

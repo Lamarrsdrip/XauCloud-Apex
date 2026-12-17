@@ -609,7 +609,7 @@ function nativeStrategyControls(me){
  var controlNote=STATE.controlUncertain?'Save not confirmed. Checking the server before another change.':STATE.refreshFailed?'Status unavailable. MT5 application cannot be verified.':blocked==='MT5_EXECUTION_DISABLED'?'Enable Algo Trading and Apex execution in MT5':blocked==='MT5_STRATEGY_DISABLED'?'Enable the selected strategy in MT5 Inputs':synced?'MT5 confirmed the saved settings':!c.fresh?'Saved preferences · connect MT5 to apply':receipt?.supported===true?'Saved · waiting for MT5 confirmation':'Saved · this MT5 build cannot confirm the exact change';
  return '<section class="apx-panel"><h2>Trading strategies</h2>'
  +'<div class="apx-line"><div><strong>Auto trading</strong><p>Saved preference. Pausing blocks new orders once MT5 applies it; existing positions stay managed.</p></div>'+nativeSwitch('arm-toggle','Auto trading',armed)+'</div>'
- +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>Strong hourly Gold signals</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
+ +'<div class="apx-line"><div><strong>Hourly Outlook</strong><p>STRONG, STANDARD and WEAK hourly Gold signals · M10 rules checked</p></div>'+nativeSwitch('apx-outlook-toggle','Hourly Outlook',mode==='BOTH'||mode==='OUTLOOK')+'</div>'
  +'<div class="apx-line"><div><strong>Pullbacks</strong><p>Native trend and recovery entries</p></div>'+nativeSwitch('apx-pullback-toggle','Pullbacks',mode==='BOTH'||mode==='PULLBACK')+'</div>'
  +nativeStopLossControl(c,!STATE.refreshFailed&&c.fresh&&receipt?.stopLossInSync===true)
   +nativeVirtualLeverageControl(c,!STATE.refreshFailed&&c.fresh&&receipt?.virtualLeverageInSync===true)

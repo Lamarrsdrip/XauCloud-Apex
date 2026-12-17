@@ -102,3 +102,11 @@ test('a truncated diagnostic is reported instead of invented',()=>{
   assert.equal(out.sell.scoreState,'MEASURED_ZERO');
   assert.match(out.sell.unreadable,/x{10}/);
 });
+
+test('2026-12-17: every XauCloud Outlook status has a plain label in the app', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const status of ['STANDARD', 'WEAK', 'WAITING_FOR_XAUCLOUD_ORDER_CHECK', 'OUTLOOK_TARGET_ALREADY_TOUCHED', 'OUTLOOK_STOP_ALREADY_TOUCHED',
+    'OUTLOOK_WINDOW_ENDED', 'OUTLOOK_CLOSED', 'OUTLOOK_NO_PRICE_PATH', 'OUTLOOK_SUPERSEDED', 'OWNER_NO_ENTRY_21_00_TO_00_00_UTC'])
+    assert.ok(html.includes(status + ':'), status);
+});

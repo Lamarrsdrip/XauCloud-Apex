@@ -35,3 +35,19 @@ test('coalesces requests and never falls back to stale STRONG on failure',async(
  const results=await Promise.all([read(),read(),read()]);assert.equal(calls,1);assert.equal(results[0].signal.side,'BUY');
  now+=301;fail=true;assert.equal((await read()).signal,null);assert.equal(calls,2);
 });
+test('2026-12-17: no Apex-only 60 s cutoff; XauCloud expiry decides',()=>{
+ const published=Date.parse('2026-12-17T14:00:04Z');
+ const s={id:'OUTLOOK-XAUUSD-20261217-1400-SELL-c0c06d',grade:'STANDARD',status:'ACTIONABLE',side:'SELL',entry:3675.743,publishedAt:published,expiresAt:published+60*60000,m10:'PASSED'};
+ const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STANDARD',signal:s};
+ // A pass at +26.9 s and at +3 min still enters.
+ for(const late of [26_929,180_000]){
+  const now=published+late,got=normalizePublicOutlook(body,now);
+  assert.equal(got.status,'STANDARD');assert.equal(got.signal.id,s.id);
+  assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan:canonicalStrongBasket(got.signal,PUBLIC_OUTLOOK_HOURS,now),signal:got.signal,now}),/^NATIVE\|OUTLOOK-XAUUSD-20261217-1400-SELL-c0c06d\|SELL\|3675\.743\|3670\.743\|/);
+ }
+ // XauCloud cuts expiresAt when the target is touched: Apex stops right there.
+ const touched=published+291_000;
+ assert.equal(normalizePublicOutlook({...body,signal:{...s,expiresAt:touched}},touched).status,'OUTLOOK_EXPIRED');
+ assert.equal(normalizePublicOutlook({...body,signal:{...s,expiresAt:published}},published).status,'OUTLOOK_EXPIRED');
+ assert.equal(normalizePublicOutlook({...body,signal:{...s,publishedAt:published+5000}},published).status,'OUTLOOK_EXPIRED');
+});

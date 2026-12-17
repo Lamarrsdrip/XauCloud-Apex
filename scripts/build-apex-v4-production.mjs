@@ -266,7 +266,7 @@ string ApexPullbackAuthorizationBlock()
    long at=StringToInteger(parts[5]),expires=StringToInteger(parts[6]);
    utc=(long)TimeGMT();
    if(!MathIsValidNumber(anchor)||!MathIsValidNumber(target)||anchor<=5||
-      MathAbs(target-anchor-side*5.0)>0.000001||at<=apexLastOutlookAt||at>utc||utc>=expires||utc-at>60)return;
+      MathAbs(target-anchor-side*5.0)>0.000001||at<=apexLastOutlookAt||at>utc||utc>=expires)return;
    if(ApexEntryWindowClosed(utc)||ApexEntryWindowClosed((datetime)at))return;
    long previousOutlookAt=apexLastOutlookAt;
    apexLastOutlookAt=at;

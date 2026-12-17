@@ -61,7 +61,9 @@ test('production polls Outlook in BOTH or OUTLOOK with a fresh control grant and
   assert.match(source, /controlOnly=nextControl\|\|!ApexControlFresh\(\)\|\|!apexDemoArmed\|\|!ApexOutlookOn\(\)/);
   assert.ok(source.includes('if(controlOnly)endpoint+="?control=1";'));
   assert.match(source, /parts\[7\]!=ApexStrategyName\(\)\|\|!ApexBasketCanStart\(\)\|\|!ApexOutlookOn\(\)/);
-  assert.match(source, /at<=apexLastOutlookAt\|\|at>utc\|\|utc>=expires\|\|utc-at>60/);
+  // 2026-12-17: no 60 s cutoff in the EA. The plan's own expiry (from XauCloud) decides.
+  assert.match(source, /at<=apexLastOutlookAt\|\|at>utc\|\|utc>=expires\)return;/);
+  assert.ok(!source.includes('utc-at>60'));
   assert.ok(source.includes('ApexBasketStart(side,anchor,"CANONICAL_STRONG_OUTLOOK:"+parts[1]);'));
   assert.match(source, /const eaVersion = '4\.115';/);
 });

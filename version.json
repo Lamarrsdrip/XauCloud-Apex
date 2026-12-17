@@ -18,15 +18,19 @@
   "nativeBaselineCommit": "a48fffe",
   "nativeRelease": {
     "product": "Apex V4",
-    "version": "4.121",
-    "buildId": "apex-v4-native-4.121",
+    "version": "4.122",
+    "buildId": "apex-v4-native-4.122",
     "filename": "Apex-V4.ex5",
     "sourceFile": "Apex-V4.mq5",
     "buildScript": "scripts/build-apex-current.mjs",
-    "baselineCommit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
-    "sha256": "b8b8939d0c492d255d0eb11e2048ce04a7ca649d445bdc4f9a2f0fd32d88872a",
-    "sourceCommit": "f81fc5c67ead91d2d66600675f1c6399ea61d14d",
+    "baselineCommit": "14447957a7fdf83fbec7424df0ddd09a7ea1d8e5",
+    "sha256": "6285c7c5de2b5973bad23d1d0ea1a905474396321a647144beac459048151ad8",
+    "sourceCommit": "3ad349be2edd3f922045321ec90ddf7a8d676225",
     "approvedFallbacks": [
+      {
+        "version": "4.121",
+        "sha256": "b8b8939d0c492d255d0eb11e2048ce04a7ca649d445bdc4f9a2f0fd32d88872a"
+      },
       {
         "version": "4.120",
         "sha256": "80cbbc6343bd0dada525a57c3e09c6d79dd4b318f91b21c7e831529a8817d0b1"
@@ -40,12 +44,12 @@
         "sha256": "c0b9cf798bcdb2c7ee971c0ab2b92d2d56b9cd52299bab7098558d61cb92a83a"
       }
     ],
-    "engineVersion": "6.30.8",
+    "engineVersion": "6.30.9",
     "evidenceProfile": {
-      "commit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
-      "sha256": "355316803851f66ba5530eccf03d596dede596385715a509f5269a065fb4268c",
-      "buildHash": "xaucloud-v6307-outlook-only-m10-rules-20261217",
-      "eaVersion": "XauCloud_v6.30.8"
+      "commit": "14447957a7fdf83fbec7424df0ddd09a7ea1d8e5",
+      "sha256": "ce01697fffaf4e9a1fc2426ec438f646e133821e29a01c75716a89e6eafcc089",
+      "buildHash": "xaucloud-v6309-shared-outlook-decision-20261217",
+      "eaVersion": "XauCloud_v6.30.9"
     }
   },
   "notes": "Astra strategy authority is opt-in per user; absent/unavailable keys preserve native patched v3.8.8 Lifestyle. L1/L2/L3 sizing and native protections are preserved. Historical v3.8.8 remains immutable. Astra superiority and real user-key model checks require independent forward/replay validation. Compile canonical EA with AstraBridge.mqh."

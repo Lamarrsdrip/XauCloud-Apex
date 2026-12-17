@@ -35,6 +35,10 @@ export function adaptVerifiedBaseline(files) {
     if (!files[name] || hash(files[name]) !== digest) throw new Error('Tested source mismatch: ' + name);
   }
 
+  return adaptBasketPlatform(files);
+}
+
+export function adaptBasketPlatform(files) {
   // These are exact platform and label substitutions. The archived trading
   // source is an input, so changes to a detector, sizing or basket function
   // fail the build rather than silently creating a new strategy.

@@ -5,8 +5,10 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {generateCurrent} from '../scripts/build-apex-current.mjs';
 
-// Apex 4.122 is generated from XauCloud 6.30.9+. Its Pullbacks face the same
-// shared market rules as every Outlook order (one system, 17 Dec 2026).
+// Apex 4.122 is generated from XauCloud 6.30.9+. Its Pullbacks keep the
+// XauCloud market rules (M10 rules plus the H1, late, location and breakout
+// owner checks). Outlook baskets are stopped only by the M10 rules, which the
+// server checks before it sends the plan (17 Dec 2026).
 const core=process.env.XAUCLOUD_EA_DIR, sha=process.env.XAUCLOUD_SHA;
 test('Pullbacks use the shared Outlook market rules from the XauCloud engine',{skip:!core},async t=>{
  const work=await mkdtemp(join(tmpdir(),'apex-shared-rules-'));
@@ -19,11 +21,14 @@ test('Pullbacks use the shared Outlook market rules from the XauCloud engine',{s
  const gate=engine.slice(engine.indexOf('string ApexCandidateGate('),engine.indexOf('void ApexBasketConsiderNative()'));
  assert.match(gate,/XAU_OutlookMarketRuleBlock\(c\.side,"STRONG",sharedSetup,false\)/);
  assert.match(gate,/XAU_OwnerEntryPermission\("FINAL_EXECUTION","APEX_PULLBACK "\+c\.stage,XAU_OUTLOOK_NATIVE_ORDER_GRADE,/);
- assert.match(gate,/XAU_IsOutlookMarketRuleReason\(ownerWhy\)/);
+ assert.match(gate,/XAU_IsOutlookMarketRuleReason\(ownerWhy\) \|\| XAU_IsOwnerGateMarketReason\(ownerWhy\)/);
  // the macro and functions are defined before the engine is included
  const include=source.indexOf('#include "Apex-V4-Engine.mqh"');
- for(const name of ['#define XAU_OUTLOOK_NATIVE_ORDER_GRADE','string XAU_OutlookMarketRuleBlock(','bool XAU_IsOutlookMarketRuleReason(','bool XAU_OwnerEntryPermission('])
+ for(const name of ['#define XAU_OUTLOOK_NATIVE_ORDER_GRADE','string XAU_OutlookMarketRuleBlock(','bool XAU_IsOutlookMarketRuleReason(','bool XAU_IsOwnerGateMarketReason(','bool XAU_OwnerEntryPermission('])
   assert.ok(source.indexOf(name)>0&&source.indexOf(name)<include,name);
  // Outlook baskets still need the server plan; the Asia check stays in the EA.
  assert.match(engine,/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)==0 && SessionTag\(\)=="ASIA"/);
+ // The H1 market check runs for Pullbacks only, never for Outlook baskets.
+ assert.match(engine,/StringFind\(apexEntrySource,"CANONICAL_STRONG_OUTLOOK"\)!=0 && XAU_QaMarketConditionBlock\(\)!=""\)return;/);
+ assert.ok(!/XAU_QaMarketConditionBlock\(\)!="" \|\|/.test(engine),'no H1 check for every basket');
 });

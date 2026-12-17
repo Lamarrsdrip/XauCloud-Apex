@@ -96,7 +96,10 @@ export async function generateCurrent(core,out,commit){
  engine=once(engine,'ApexMarketConditionBlock()', 'XAU_QaMarketConditionBlock()');
  engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120','4.122');
  const send='   string sendComment="APEX_NATIVE_BASKET";';
- engine=once(engine,send,`   if(XAU_QaMarketConditionBlock()!="" || SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)>InpMaxSpread)return;
+ // Outlook baskets: only the M10 rules (checked on the server and by XauCloud)
+ // stop them. The H1 market check stays for pullbacks only.
+ engine=once(engine,send,`   if(StringFind(apexEntrySource,"CANONICAL_STRONG_OUTLOOK")!=0 && XAU_QaMarketConditionBlock()!="")return;
+   if(SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)>InpMaxSpread)return;
    if(StringFind(apexEntrySource,"NATIVE_XAUCLOUD_PULLBACK")==0 && XAU_QaApexMondayBlock(ApexEntryUtcNow())!="")return;
    if(StringFind(apexEntrySource,"CANONICAL_STRONG_OUTLOOK")==0 && SessionTag()=="ASIA")return;
 `+send);

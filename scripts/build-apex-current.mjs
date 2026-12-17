@@ -94,7 +94,7 @@ export async function generateCurrent(core,out,commit){
  replaceSection('string ApexCandidateGate(','void ApexBasketConsiderNative()',gate+'return reason;\n}\n');
  engine=once(engine,'input bool InpApexStrongPullbacksOnly = true;', 'const bool InpApexStrongPullbacksOnly = true;');
  engine=once(engine,'ApexMarketConditionBlock()', 'XAU_QaMarketConditionBlock()');
- engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120','4.121');
+ engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120','4.122');
  const send='   string sendComment="APEX_NATIVE_BASKET";';
  engine=once(engine,send,`   if(XAU_QaMarketConditionBlock()!="" || SymbolInfoInteger(_Symbol,SYMBOL_SPREAD)>InpMaxSpread)return;
    if(StringFind(apexEntrySource,"NATIVE_XAUCLOUD_PULLBACK")==0 && XAU_QaApexMondayBlock(ApexEntryUtcNow())!="")return;
@@ -106,7 +106,7 @@ export async function generateCurrent(core,out,commit){
    '   if(!Apex4ObserverAllowed()) return;\n   ApexXcEnsureM10();\n   ApexBasketConsiderNative();\n   if(apexBasketSide!=0) return;');
  engine+='\n'+once(refresh,'   if(g_apexXcM10EvaluatedThisTick)return;','');
  result['Apex-V4-Engine.mqh']=engine;
- result['Apex-V4.mq5']=once(String(result['Apex-V4.mq5']),'#property version   "4.120"','#property version   "4.121"');
+ result['Apex-V4.mq5']=once(String(result['Apex-V4.mq5']),'#property version   "4.120"','#property version   "4.122"');
  result['Apex-V4-Evidence.mqh']=once(String(result['Apex-V4-Evidence.mqh']).replace('v6.29.1','v'+engineVersion),'class Apex4ObserverTrade\n{\npublic:',`class Apex4ObserverTrade
 {
 public:
@@ -126,7 +126,7 @@ public:
   throw Error('Unexpected native order path');
  assertCandidateIncludes(result);
  const evidenceProfile={commit,sha256:inputs['XauCloud.mq5'],buildHash,eaVersion:'XauCloud_v'+engineVersion};
- const receipt={evidenceProfile,eaVersion:'4.121',product:'Apex V4',filename:'Apex-V4.ex5',status:'UNPUBLISHED_SOURCE_CANDIDATE',
+ const receipt={evidenceProfile,eaVersion:'4.122',product:'Apex V4',filename:'Apex-V4.ex5',status:'UNPUBLISHED_SOURCE_CANDIDATE',
   pinnedXauCloudCommit:commit,engineVersion,inputs,productionSources:{}};
  for(const [name,b] of Object.entries(result)){
   const dest=join(out,name);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,b);receipt.productionSources[name]=hash(b);

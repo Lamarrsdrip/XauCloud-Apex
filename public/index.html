@@ -676,7 +676,7 @@ function nativeAnalysisCard(c){
   +'<details><summary>Terminal diagnostic</summary><p>'+esc(a.rawDiagnostic||'No diagnostic string in this packet.')+'</p></details></section>';
 }
 function nativePublicOutlookLabel(k){
- const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry'};
+ const labels={STRONG:'STRONG · '+(k?.signal?.side||''),MARKET_CLOSED:'Market closed',WAITING_FOR_PUBLIC_OUTLOOK:'Waiting for XauCloud',WAITING_FOR_GRADE:'Waiting for XauCloud grade',OUTLOOK_STANDARD:'STANDARD · no entry',OUTLOOK_WEAK:'WEAK · no entry',OUTLOOK_EXPIRED:'Signal expired',SIGNAL_NOT_FRESH:'Signal expired',STRONG_EXECUTION_DISABLED:'STRONG execution disabled',PUBLIC_OUTLOOK_NOT_ACTIONABLE:'No actionable Outlook',BRIDGE_NOT_CONFIGURED:'Bridge not configured',BRIDGE_UNAVAILABLE:'XauCloud unavailable',INVALID_SOURCE_SIGNAL:'Invalid source signal',NO_VALID_OUTLOOK:'No actionable Outlook',INVALID_GEOMETRY:'Invalid signal geometry',M10_RULE_BLOCKED:'Blocked by M10 rule · no entry',M10_RULES_NOT_CHECKED:'Waiting for M10 rule check'};
  return labels[k?.status]||'Waiting for XauCloud';
 }
 function apexRecordedMoney(value,currency){

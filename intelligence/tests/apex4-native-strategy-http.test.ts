@@ -97,7 +97,7 @@ test('native control validates the license and updates terminal status independe
   outlookCalls++;
   const at=Date.now();
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',
-    signal:{id:'XC-STRONG',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673,publishedAt:at-1000,expiresAt:at+59000}}));
+    signal:{id:'XC-STRONG',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673,publishedAt:at-1000,expiresAt:at+59000,m10:'PASSED'}}));
  });
  await new Promise<void>(resolve=>bridge.listen(0,'127.0.0.1',resolve));
  const bridgeAddress=bridge.address();

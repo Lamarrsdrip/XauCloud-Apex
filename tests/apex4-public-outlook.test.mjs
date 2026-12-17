@@ -4,7 +4,7 @@ import {createPublicOutlookReader,normalizePublicOutlook,PUBLIC_OUTLOOK_HOURS} f
 import {canonicalStrongBasket,nativeStrategyWire} from '../intelligence/apex4-native-basket-contract.mjs';
 test('public source exact side and id flow into existing terminal wire at any hour',()=>{
  const now=Date.parse('2026-11-30T05:00:10Z');
- const s={id:'XC-123',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673.812,publishedAt:now-1000,expiresAt:now+59000};
+ const s={id:'XC-123',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673.812,publishedAt:now-1000,expiresAt:now+59000,m10:'PASSED'};
  const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',signal:s};
  const got=normalizePublicOutlook(body,now);
  const plan=canonicalStrongBasket(got.signal,PUBLIC_OUTLOOK_HOURS,now);
@@ -21,10 +21,16 @@ test('public source exact side and id flow into existing terminal wire at any ho
   assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan:canonicalStrongBasket(graded.signal,PUBLIC_OUTLOOK_HOURS,now),signal:graded.signal,now}),/^NATIVE\|XC-123\|SELL\|/);
  }
  assert.equal(normalizePublicOutlook(body,s.expiresAt).signal,null);
+ // 2026-12-17: no entry unless XauCloud marks the four M10 rules as passed.
+ for(const m10 of [undefined,'','BLOCKED','passed']){
+  const out=normalizePublicOutlook({...body,signal:{...s,m10}},now);
+  assert.equal(out.signal,null);assert.equal(out.status,'M10_RULES_NOT_CHECKED');
+ }
+ for(const status of ['M10_RULE_BLOCKED','M10_RULES_NOT_CHECKED'])assert.equal(normalizePublicOutlook({...body,status,signal:null},now).signal,null);
 });
 test('coalesces requests and never falls back to stale STRONG on failure',async()=>{
  let now=10000,calls=0,fail=false;
- const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',signal:{id:'XC-1',grade:'STRONG',status:'ACTIONABLE',side:'BUY',entry:3673,publishedAt:now,expiresAt:now+60000}};
+ const body={ok:true,source:'XAUCLOUD_PUBLIC_OUTLOOK',status:'STRONG',signal:{id:'XC-1',grade:'STRONG',status:'ACTIONABLE',side:'BUY',entry:3673,publishedAt:now,expiresAt:now+60000,m10:'PASSED'}};
  const read=createPublicOutlookReader(async()=>{calls++;if(fail)throw Error('offline');return body;},{clock:()=>now});
  const results=await Promise.all([read(),read(),read()]);assert.equal(calls,1);assert.equal(results[0].signal.side,'BUY');
  now+=301;fail=true;assert.equal((await read()).signal,null);assert.equal(calls,2);

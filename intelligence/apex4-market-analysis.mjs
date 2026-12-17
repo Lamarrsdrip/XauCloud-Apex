@@ -39,6 +39,8 @@ const OUTLOOK_WHY = Object.freeze({
   NO_VALID_OUTLOOK: 'No valid Outlook is available.',
   INVALID_GEOMETRY: 'The signal geometry was rejected.',
   OUTLOOK_GRADE_UNAVAILABLE: 'No grade is available. Apex does not invent a grade.',
+  M10_RULE_BLOCKED: 'This Outlook is blocked by one of XauCloud\'s four M10 rules. XauCloud and Apex do not trade it.',
+  M10_RULES_NOT_CHECKED: 'XauCloud has not confirmed this Outlook passed its four M10 rules, so Apex is not entering.',
 });
 const PULLBACK_NOTE = Object.freeze({
   WAITING_M10: 'Waiting for a fresh closed M10 bar before a pullback can be scored.',

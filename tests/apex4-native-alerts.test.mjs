@@ -15,7 +15,11 @@ test('canonical Outlook alert has stable id and does not claim a trade',()=>{
  const s={id:'XC-1',grade:'STRONG',status:'ACTIONABLE',side:'SELL',entry:3673,publishedAt:1000};
  const e=nativeSignalAlert(s,id);assert.equal(e.eventId,nativeSignalAlert(s,id).eventId);
  assert.match(notificationForEvent(e).body,/not a broker fill/);
- assert.equal(nativeSignalAlert({...s,grade:'STANDARD'},id),null);
+ // 2026-12-17: STANDARD and WEAK Outlooks also reach Apex; the alert names the grade.
+ const standard=nativeSignalAlert({...s,grade:'STANDARD'},id);
+ assert.equal(standard.grade,'STANDARD');assert.match(notificationForEvent(standard).title,/STANDARD Outlook/);
+ assert.match(notificationForEvent(e).title,/STRONG Outlook/);
+ assert.equal(nativeSignalAlert({...s,grade:'PENDING'},id),null);
 });
 test('native mobile notification bell is persistent and inbox backed by authenticated route',async()=>{
  const html=await fs.readFile(new URL('../public/index.html',import.meta.url),'utf8');

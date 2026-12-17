@@ -9,6 +9,7 @@ export function nativePositionAlert(prev,next,identity){
  return null;
 }
 export function nativeSignalAlert(signal,identity){
- if(!signal||signal.grade!=='STRONG'||signal.status!=='ACTIONABLE')return null;
- return {...identity,type:'NATIVE_STRONG_OUTLOOK_RECEIVED',eventId:digest(identity,signal.id,'strong-outlook'),signalId:signal.id,side:signal.side,price:signal.entry,symbol:'XAUUSD',ts:new Date(signal.publishedAt).toISOString()};
+ if(!signal||!['STRONG','STANDARD','WEAK'].includes(signal.grade)||signal.status!=='ACTIONABLE')return null;
+ // One alert type for every grade (existing preference key); the grade is carried for the text.
+ return {...identity,type:'NATIVE_STRONG_OUTLOOK_RECEIVED',grade:signal.grade,eventId:digest(identity,signal.id,'strong-outlook'),signalId:signal.id,side:signal.side,price:signal.entry,symbol:'XAUUSD',ts:new Date(signal.publishedAt).toISOString()};
 }

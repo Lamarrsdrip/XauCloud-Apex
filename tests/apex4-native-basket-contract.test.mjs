@@ -8,12 +8,13 @@ test('equity tiers and fixed original anchor',()=>{
  const sell=basketFromEntry({id:'b',side:'SELL',entry:3700,source});
  assert.equal(buy.target,3705);assert.equal(sell.target,3695);assert.equal(buy.stopLoss,null);assert.equal(buy.holdMinutes,null);
 });
-test('only canonical strong, fresh, approved WAT hours',()=>{
+test('only canonical graded, fresh, approved WAT hours',()=>{
  const publishedAt=Date.parse('2026-11-27T08:00:00Z');
  const signal={id:'x',side:'BUY',entry:3700,grade:'STRONG',status:'ACTIONABLE',publishedAt,expiresAt:publishedAt+25000};
  const now=publishedAt+500;
  assert.equal(canonicalStrongBasket(signal,[9],now).target,3705);
- for(const grade of ['STANDARD','WEAK',undefined])assert.equal(canonicalStrongBasket({...signal,grade},[9],now),null);
+ for(const grade of ['STANDARD','WEAK'])assert.equal(canonicalStrongBasket({...signal,grade},[9],now).target,3705);
+ for(const grade of ['PENDING',undefined])assert.equal(canonicalStrongBasket({...signal,grade},[9],now),null);
  assert.equal(canonicalStrongBasket(signal,[],now),null);
  assert.equal(canonicalStrongBasket(signal,[8],now),null);
  assert.equal(canonicalStrongBasket(signal,[9],signal.expiresAt),null);

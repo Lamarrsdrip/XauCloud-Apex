@@ -89,7 +89,7 @@ export function notificationForEvent(e) {
   const lines = [];
 
   if (type === 'NATIVE_STRONG_OUTLOOK_RECEIVED') {
-    return {preference:'strongOutlook',title:'XauCloud STRONG Outlook · '+d,body:[sym,px?'Published entry: '+px:'', 'Received by Apex; not a broker fill.'].filter(Boolean).join('\n'),urgency:'high'};
+    return {preference:'strongOutlook',title:'XauCloud '+(['STANDARD','WEAK'].includes(e.grade)?e.grade:'STRONG')+' Outlook · '+d,body:[sym,px?'Published entry: '+px:'', 'Received by Apex; not a broker fill.'].filter(Boolean).join('\n'),urgency:'high'};
   }
   if (type === 'NATIVE_POSITIONS_OBSERVED') {
     return {preference:e.first?'tradeFired':'newLayers',title:e.first?'Apex position opened':'Apex positions increased',body:[d+' '+sym,'MT5 reports '+e.positions+' open position(s).'].join('\n'),urgency:'high'};

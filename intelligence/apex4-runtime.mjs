@@ -219,7 +219,7 @@ export async function nativeOutlookForBasket(key,account,input,now,hours){
  const terminalScope=[scope,environment,brokerServer.toLowerCase()].join(':');
  return withAccountLock('native:'+terminalScope,async()=>{
   const old=nativeHourlyPublications.get(terminalScope);
-  if(old?.hour===hour)return old.signal.expiresAt>now?{status:'STRONG',signal:old.signal}:{status:'OUTLOOK_EXPIRED',signal:null};
+  if(old?.hour===hour)return old.signal.expiresAt>now?{status:old.signal.grade||'STRONG',signal:old.signal}:{status:'OUTLOOK_EXPIRED',signal:null};
   const k=await knowledge();
   if(!k||!k.rules.length||!k.history?.STRONG?.signals)return {status:'OUTLOOK_GRADE_UNAVAILABLE',signal:null};
   // Optional operator-controlled local file is preferred. Authenticated

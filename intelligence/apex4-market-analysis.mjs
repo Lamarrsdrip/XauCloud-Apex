@@ -27,18 +27,18 @@ const OUTLOOK_WHY = Object.freeze({
   MARKET_CLOSED: 'XauCloud reports the market closed. No Outlook entry.',
   WAITING_FOR_PUBLIC_OUTLOOK: 'XauCloud has not published an Outlook for this hour.',
   WAITING_FOR_GRADE: 'This hour\'s Outlook is published. The historical grade is not on this packet yet, so Apex is not entering.',
-  OUTLOOK_STANDARD: 'The published Outlook is STANDARD. Only STRONG can enter.',
-  OUTLOOK_WEAK: 'The published Outlook is WEAK. Only STRONG can enter.',
-  OUTLOOK_EXPIRED: 'The STRONG signal is outside its freshness window.',
-  SIGNAL_NOT_FRESH: 'The STRONG signal is no longer fresh.',
-  STRONG_EXECUTION_DISABLED: 'STRONG execution is disabled at the source.',
+  OUTLOOK_STANDARD: 'The published Outlook is STANDARD and not executable at the source.',
+  OUTLOOK_WEAK: 'The published Outlook is WEAK and not executable at the source.',
+  OUTLOOK_EXPIRED: 'The Outlook signal is outside its freshness window.',
+  SIGNAL_NOT_FRESH: 'The Outlook signal is no longer fresh.',
+  STRONG_EXECUTION_DISABLED: 'Outlook execution is disabled at the source.',
   PUBLIC_OUTLOOK_NOT_ACTIONABLE: 'The public Outlook is not actionable.',
   BRIDGE_NOT_CONFIGURED: 'The XauCloud bridge is not configured. Outlook cannot be read.',
   BRIDGE_UNAVAILABLE: 'The XauCloud bridge did not return a valid Outlook.',
   INVALID_SOURCE_SIGNAL: 'The bridge payload failed validation.',
   NO_VALID_OUTLOOK: 'No valid Outlook is available.',
   INVALID_GEOMETRY: 'The signal geometry was rejected.',
-  OUTLOOK_GRADE_UNAVAILABLE: 'No grade is available. Apex does not invent a STRONG grade.',
+  OUTLOOK_GRADE_UNAVAILABLE: 'No grade is available. Apex does not invent a grade.',
 });
 const PULLBACK_NOTE = Object.freeze({
   WAITING_M10: 'Waiting for a fresh closed M10 bar before a pullback can be scored.',
@@ -172,14 +172,14 @@ function outlookDecision({strategy, armed, outlook, basket, fresh, blockedReason
     const id=String(basket.entrySource).slice('CANONICAL_STRONG_OUTLOOK:'.length)||'id not included';
     return {...base, state:'IN_POSITION', why:`This basket was opened from Hourly Outlook (${id}).`, signal};
   }
-  if(!armed)return {...base, state:'SKIPPED', why:'Auto trading is paused, so a STRONG signal is not sent for execution.', signal:null};
+  if(!armed)return {...base, state:'SKIPPED', why:'Auto trading is paused, so an Outlook signal is not sent for execution.', signal:null};
   if(basket?.localOutlookEnabled===false)return {...base, state:'SKIPPED', why:'The MT5 Outlook switch is off.', signal:null};
   if(blockedReason==='MT5_EXECUTION_DISABLED')return {...base, state:'SKIPPED', why:'MT5 Algo Trading or Apex execution is disabled.', signal:null};
   if(blockedReason==='MT5_STRATEGY_DISABLED')return {...base, state:'SKIPPED', why:'The selected strategy is disabled in MT5 Inputs.', signal:null};
   if(basket?.controlFresh===false)return {...base, state:'SKIPPED', why:'Terminal authorization is older than the control window.', signal:null};
-  if(status!=='STRONG'||!signal)return {...base, state:'SKIPPED', why:OUTLOOK_WHY[status]||`Source status ${status} is not STRONG, so Outlook will not enter.`, signal:null};
-  if(basket?.active)return {...base, state:'SKIPPED', why:`STRONG ${signal.side} is current, but a basket is already open. Outlook does not start a second basket.`, signal};
-  return {...base, state:'ELIGIBLE', why:`STRONG ${signal.side} is inside the freshness window. The terminal may attempt entry. This packet does not confirm a fill.`, signal};
+  if(!['STRONG','STANDARD','WEAK'].includes(status)||!signal)return {...base, state:'SKIPPED', why:OUTLOOK_WHY[status]||`Source status ${status} is not a graded Outlook, so Outlook will not enter.`, signal:null};
+  if(basket?.active)return {...base, state:'SKIPPED', why:`${status} ${signal.side} is current, but a basket is already open. Outlook does not start a second basket.`, signal};
+  return {...base, state:'ELIGIBLE', why:`${status} ${signal.side} is inside the freshness window. The terminal may attempt entry. This packet does not confirm a fill.`, signal};
 }
 
 function pullbackDecision({strategy, armed, basket, fresh, blockedReason, conflict, qualified, scanned}){

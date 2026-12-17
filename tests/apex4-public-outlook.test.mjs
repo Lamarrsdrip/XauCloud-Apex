@@ -13,7 +13,13 @@ test('public source exact side and id flow into existing terminal wire at any ho
  assert.equal(nativeStrategyWire({armed:false,strategy:'OUTLOOK',plan,signal:got.signal}),'NONE|NOT_ARMED|OUTLOOK');
  assert.equal(nativeStrategyWire({armed:true,strategy:'PULLBACK',plan,signal:got.signal}),'NONE|ARMED_NO_PLAN|PULLBACK');
  assert.equal(normalizePublicOutlook({...body,status:'OUTLOOK_STANDARD'},now).signal,null);
- assert.equal(normalizePublicOutlook({...body,signal:{...s,grade:'STANDARD'}},now).signal,null);
+ assert.equal(normalizePublicOutlook({...body,signal:{...s,grade:'STANDARD'}},now).signal,null); // status and grade must agree
+ // 2026-12-17: STANDARD and WEAK Outlooks flow into the same terminal wire.
+ for(const grade of ['STANDARD','WEAK']){
+  const graded=normalizePublicOutlook({...body,status:grade,signal:{...s,grade}},now);
+  assert.equal(graded.status,grade);assert.equal(graded.signal.grade,grade);
+  assert.match(nativeStrategyWire({armed:true,strategy:'OUTLOOK',plan:canonicalStrongBasket(graded.signal,PUBLIC_OUTLOOK_HOURS,now),signal:graded.signal,now}),/^NATIVE\|XC-123\|SELL\|/);
+ }
  assert.equal(normalizePublicOutlook(body,s.expiresAt).signal,null);
 });
 test('coalesces requests and never falls back to stale STRONG on failure',async()=>{

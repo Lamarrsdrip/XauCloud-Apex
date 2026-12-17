@@ -1,5 +1,7 @@
 // Research contract for the next native basket adapter. Never manufactures
-// STRONG grades or approved hours. It consumes the canonical Outlook record.
+// grades or approved hours. It consumes the canonical Outlook record.
+// 2026-12-17: STRONG, STANDARD and WEAK Outlooks all start a basket.
+const OUTLOOK_GRADES=['STRONG','STANDARD','WEAK'];
 export const basketPolicy=Object.freeze({schema:'APEX_NATIVE_BASKET_V1',targetGoldMove:5,stopLoss:null,holdMinutes:null,orderGapMs:100});
 export function clipForEquity(equity){
  if(!Number.isFinite(equity)||equity<20)return 0;
@@ -22,7 +24,7 @@ export function basketFromEntry({id,side,entry,source}){
 // Approved hours are supplied by a versioned historical policy; they cannot
 // be inferred from a signal, a preferred window, or the current quote.
 export function canonicalStrongBasket(signal,approvedWatHours,now=Date.now()){
- if(!signal||signal.grade!=='STRONG'||signal.status!=='ACTIONABLE'||!Array.isArray(approvedWatHours)||
+ if(!signal||!OUTLOOK_GRADES.includes(signal.grade)||signal.status!=='ACTIONABLE'||!Array.isArray(approvedWatHours)||
     !Number.isFinite(now)||!Number.isFinite(signal.publishedAt)||!Number.isFinite(signal.expiresAt)||
     signal.publishedAt>now||signal.expiresAt<=now)return null;
  const hour=new Date(signal.publishedAt+3600000).getUTCHours();
@@ -43,13 +45,14 @@ export function nativeOutlookReplayCsv(signals,hours){
  for(const s of signals.filter(s=>s&&Number.isSafeInteger(s.publishedAt)).sort((a,b)=>a.publishedAt-b.publishedAt)){
   if(!s||s.engine!=='OUTLOOK'||s.canonical!==true||typeof s.id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(s.id))continue;
   if(!Number.isSafeInteger(s.publishedAt)||!Number.isSafeInteger(s.expiresAt))continue;
-  if(!canonicalStrongBasket(s,hours,s.publishedAt))continue;
+  // The tester replay file stays STRONG-only: the Apex EA's replay reader accepts STRONG rows only.
+  if(s.grade!=='STRONG'||!canonicalStrongBasket(s,hours,s.publishedAt))continue;
   const slot=Math.floor(s.publishedAt/3600000);
   if(seen.has(s.id)||slots.has(slot))throw Error('DUPLICATE_CANONICAL_OUTLOOK');
   seen.add(s.id);slots.add(slot);
   const published=Math.ceil(s.publishedAt/1000),expires=Math.floor(s.expiresAt/1000);
   if(expires<=published||Math.floor(published/3600)!==slot)continue;
-  rows.push([published,expires,s.id,s.side,s.entry,'STRONG',new Date(s.publishedAt+3600000).getUTCHours()].join(','));
+  rows.push([published,expires,s.id,s.side,s.entry,s.grade,new Date(s.publishedAt+3600000).getUTCHours()].join(','));
  }
  return rows.length?rows.join('\n')+'\n':'';
 }

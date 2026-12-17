@@ -8,7 +8,7 @@ import { nativePositionAlert, nativeSignalAlert } from './intelligence/apex-nati
 import { resolvePersistentDataDir, preparePersistentRuntimeData } from './runtime-data.mjs';
 import { fileURLToPath } from 'node:url';
 import { createAstraService } from './astra/service.mjs';
-import { createReleaseStore } from './release-store.mjs';
+import { createReleaseStore, readReleaseEngineApproval } from './release-store.mjs';
 import { createSerialByKey, parseLicenseExpiry, readNativeControlEcho, nativeTerminalGrant, nativeControlReceipt, nativeReportScope } from './native-runtime-reliability.mjs';
 import { createNativeDealReceipts, nativeDealLicenseDigest } from './intelligence/apex-native-deal-receipts.mjs';
 import { strategyFixtures } from './astra/fixtures.mjs';
@@ -129,6 +129,8 @@ const NOTIFICATIONS=createNotificationEngine({dataDir:DATA,origin:APEX_PUBLIC_OR
 const ASTRA=createAstraService({dataDir:DATA,emit:appendEvent,publicOutlook:async()=>APEX4_NATIVE_PREVIEW?(bridgeConfigured()?await publicOutlook():{status:'BRIDGE_NOT_CONFIGURED',signal:null}):null});
 const NATIVE_RELEASE=APEX4_NATIVE_PREVIEW?MANIFEST.nativeRelease:null;
 const RELEASE_STORE=createReleaseStore({dataDir:DATA,expectedVersion:NATIVE_RELEASE?.version??MANIFEST.version,nativeRelease:NATIVE_RELEASE});
+const releaseEvidenceStatus=()=>readReleaseEngineApproval(NATIVE_RELEASE,process.env);
+
 const NATIVE_DEALS=createNativeDealReceipts({dataDir:DATA});
 const XAUCLOUD_BASE_URL=String(process.env.XAUCLOUD_BASE_URL||'https://xaucloud.io').trim().replace(/\/+$/,'');
 const APEX_BRIDGE_SECRET=String(process.env.APEX_BRIDGE_SECRET||'');
@@ -1440,6 +1442,7 @@ const server=http.createServer(async(req,res)=>{
         bridge:{configured:bridgeConfigured(),sync:bridgeSyncState},
         secretsAcceptableForProduction:secretProblems().length===0,
         dashboardRevision:'v4-native-reliability-20261216',outlookRulesRevision:'all-grades-m10-rules-20261217',runtimeSourceSha256:RUNTIME_SOURCE_SHA256,link:'command-center-style',
+        engineApproval:releaseEvidenceStatus(),
         publishedRelease:release?.available?{version:release.version,sha256:release.sha256}:null});
     }
 
@@ -1950,13 +1953,14 @@ const server=http.createServer(async(req,res)=>{
         return json(res,401,{error:'unauthorized'});
       }
       if(req.method==='GET'&&u.pathname==='/api/admin/release')
-        return json(res,200,{ok:true,release:await RELEASE_STORE.status()});
+        return json(res,200,{ok:true,release:await RELEASE_STORE.status(),engineApproval:releaseEvidenceStatus()});
       if(req.method!=='POST')return json(res,405,{error:'method_not_allowed'});
       if(req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'cross_site_request'});
       if(!String(req.headers['content-type']||'').startsWith('application/json'))
         return json(res,415,{error:'json_required'});
       if(u.pathname==='/api/admin/release'){
         if(APEX4_PREVIEW)return json(res,409,{error:'candidate_mode_cannot_publish_stable_release'});
+        if(releaseEvidenceStatus()?.ready===false)return json(res,409,{error:'approved_engine_profile_not_ready'});
         if(!throttle('release-publish',ip,5,60*60*1000))return json(res,429,{error:'too_many_release_uploads'});
         const b=await body(req,8_000_000);
         const published=await RELEASE_STORE.publish(b);

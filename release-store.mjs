@@ -5,6 +5,16 @@ import crypto from 'node:crypto';
 const MAX_EX5_BYTES = 5_000_000;
 const MIN_EX5_BYTES = 8_192;
 
+export function readReleaseEngineApproval(release, env) {
+  const expected=release?.evidenceProfile;
+  if (!expected) return null;
+  let configured=null;
+  try { configured=JSON.parse(env.APEX4_APPROVED_ENGINE_PROFILE||'null'); } catch {}
+  const profileMatches=!!configured&&['commit','sha256','buildHash','eaVersion'].every(key=>configured[key]===expected[key]);
+  const sourceMatches=env.APEX4_CANONICAL_SOURCE_COMMIT===expected.commit;
+  return {engineVersion:release.engineVersion,sourceCommit:expected.commit,profileMatches,sourceMatches,ready:profileMatches&&sourceMatches};
+}
+
 function fail(message, httpStatus = 400) {
   return Object.assign(new Error(message), { httpStatus });
 }

@@ -1,0 +1,42 @@
+{
+  "evidenceProfile": {
+    "commit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
+    "sha256": "355316803851f66ba5530eccf03d596dede596385715a509f5269a065fb4268c",
+    "buildHash": "xaucloud-v6307-outlook-only-m10-rules-20261217",
+    "eaVersion": "XauCloud_v6.30.8"
+  },
+  "eaVersion": "4.121",
+  "product": "Apex V4",
+  "filename": "Apex-V4.ex5",
+  "pinnedXauCloudCommit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
+  "engineVersion": "6.30.8",
+  "inputs": {
+    "XauCloud.mq5": "355316803851f66ba5530eccf03d596dede596385715a509f5269a065fb4268c",
+    "XauCloud-ApexPullback.mqh": "5d10126c102b4d2372d6b482a68906a1badb60f7148d9c8e47b06b5c91460a4c",
+    "XauCloud-EntryFilter.mqh": "bfe88dc50e61325cdcf84c771900c4ec3b2b4b74b042b489e4fdf85ff8aa0ec4",
+    "XauCloud-SelfOutlook.mqh": "610f7982e8f00e0b92ef45e043cc9bd60dc6b95a86a19c593935137ebac122a6",
+    "lease/XauCloudLeaseClient.mqh": "5645dd32056f1a63304944c553848640d0238fee1a142e9816ace58b9a7346f2",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+  },
+  "productionSources": {
+    "Apex-V4.mq5": "7e3992b24f2c5bd7ffa0617b80fb4706db013bcbff485a28259d3896e1626cd4",
+    "Apex-V4-Engine.mqh": "77daa89bfcfa3ab46dcc6870e21049909bb799eac664402234db1ef78bf9edb9",
+    "Apex-V4-Evidence.mqh": "ed47ff13a4deb8f4d628d2ce85494d712916d41a4c4c0d0c169c8eacc5307c50",
+    "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8",
+    "Apex4-DealReceipts.mqh": "ef0d44c00abc4f3b8106920b1c31ff0a211e8ecf1c1a214fe0cafdee31485658"
+  },
+  "buildSourceCommit": "f81fc5c67ead91d2d66600675f1c6399ea61d14d",
+  "compilation": {
+    "environment": "MetaEditor64 on Mac via MetaTrader 5 Wine",
+    "result": "0 errors, 0 warnings, 83746 ms elapsed, cpu='X64 Regular'",
+    "logSha256": "0ec7a0cac2733c86afbbdc0d6bc2a2bee13ff9e9431c6b5a3d449e9c6a7bbc8b"
+  },
+  "binary": {
+    "sha256": "b8b8939d0c492d255d0eb11e2048ce04a7ca649d445bdc4f9a2f0fd32d88872a",
+    "sizeBytes": 1305852,
+    "buildTimestamp": "2026-12-17T08:18:35.838176+00:00"
+  }
+}

@@ -1,5 +1,6 @@
 import {readFile,writeFile,mkdir,mkdtemp,rm,readdir} from 'node:fs/promises';
-import {join,dirname,resolve} from 'node:path';
+import {join,dirname,posix} from 'node:path';
+import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -16,6 +17,27 @@ const local=name=>readFile(new URL('../ea/'+name,import.meta.url));
 function once(s,a,b){
  if(s.split(a).length!==2)throw Error('Changed engine anchor: '+a);
  return s.replace(a,()=>b);
+}
+// Artifacts must be self-contained (MetaEditor's standard <...> library
+// dependencies are supplied by the target terminal, not by the artifact).
+// Fail during generation rather than publishing a bundle that cannot compile.
+function assertCandidateIncludes(files){
+ for(const [name,body] of Object.entries(files)){
+  if(!/\.mq[5h]$/i.test(name))continue;
+  const source=String(body).replace(/"[^"\r\n]*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+   token=>token.startsWith('"')?token:token.replace(/[^\n]/g,' '));
+  for(const [,include] of source.matchAll(/^[ \t]*#[ \t]*include[ \t]*"([^"\r\n]+)"/gm)){
+   const path=include.replaceAll('\\','/');
+   const target=posix.normalize(posix.join(posix.dirname(name),path));
+   if(!path||path.startsWith('/')||/^[A-Za-z]:/.test(path)||target.startsWith('../')||
+      !Object.prototype.hasOwnProperty.call(files,target))throw Error('Missing candidate include: '+name+' -> '+include);
+  }
+ }
+}
+function invokedAsCli(){
+ if(!process.argv[1])return false;
+ try{return realpathSync(process.argv[1])===realpathSync(fileURLToPath(import.meta.url));}
+ catch{return false;}
 }
 export async function generateCurrent(core,out,commit){
  if(!/^[a-f0-9]{40}$/.test(commit))throw Error('Supply XauCloud commit SHA');
@@ -43,7 +65,9 @@ export async function generateCurrent(core,out,commit){
  raw=once(raw,'#include "XauCloud-ApexPullback.mqh"','bool PropFirmOwnsMagic(long magic){return false;}');
  raw=once(raw,'void XAU_CoreOnTick()', 'void OnTick()');
  raw=once(raw,'void XAU_CoreOnTradeTransaction(', 'void OnTradeTransaction(');
- raw=raw.replace(/^ +g_apexXcM10EvaluatedThisTick=true;.*$/gm,'')
+ const inheritedApexTickFlag=/^[ \t]*g_apexXcM10EvaluatedThisTick\s*=\s*true;[^\r\n]*$/gm;
+ if([...raw.matchAll(inheritedApexTickFlag)].length!==2)throw Error('Changed inherited Apex M10 tick marker count');
+ raw=raw.replace(inheritedApexTickFlag,'')
   .replace(/\bCTrade\b(?!        trade;)/g,'Apex4ObserverTrade');
  await writeObserver(raw,deps,work,commit,inputs['XauCloud.mq5']);
  const source=nativeBasketSource(await readFile(join(work,OBSERVER),'utf8'),{version});
@@ -100,6 +124,7 @@ public:
  }
  if(code(engine).split('apexNativeTrade.PositionOpen(').length!==2 || /\bOrderSend(?:Async)?\s*\(/.test(code(engine)))
   throw Error('Unexpected native order path');
+ assertCandidateIncludes(result);
  const evidenceProfile={commit,sha256:inputs['XauCloud.mq5'],buildHash,eaVersion:'XauCloud_v'+engineVersion};
  const receipt={evidenceProfile,eaVersion:'4.121',product:'Apex V4',filename:'Apex-V4.ex5',status:'UNPUBLISHED_SOURCE_CANDIDATE',
   pinnedXauCloudCommit:commit,engineVersion,inputs,productionSources:{}};
@@ -110,5 +135,5 @@ public:
  return receipt;
  }finally{await rm(work,{recursive:true,force:true});}
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))
+if(invokedAsCli())
  console.log(await generateCurrent(...process.argv.slice(2)));

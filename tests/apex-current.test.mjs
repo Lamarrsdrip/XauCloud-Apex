@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm,cp,writeFile} from 'node:fs/promises';
-import {join} from 'node:path';
+import {mkdir,mkdtemp,readFile,rm,copyFile,writeFile,symlink} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {tmpdir} from 'node:os';
 import {generateCurrent} from '../scripts/build-apex-current.mjs';
 
+const run=promisify(execFile);
 const core=process.env.XAUCLOUD_EA_DIR, sha=process.env.XAUCLOUD_SHA;
 test('build tracks XauCloud and rejects incompatible changes',{skip:!core},async t=>{
  const work=await mkdtemp(join(tmpdir(),'apex-sync-test-'));
@@ -19,7 +23,20 @@ test('build tracks XauCloud and rejects incompatible changes',{skip:!core},async
  assert.match(engine,/XAU_QaApexMondayBlock/);
  assert.doesNotMatch(engine,/input bool InpApexStrongPullbacksOnly|4\.120/);
  assert.equal(engine.split('apexNativeTrade.PositionOpen(').length,2);
- await cp(core,changed,{recursive:true});
+ // Only the exact generator inputs are fixtures; never copy archived EX5s,
+ // report folders or other unrelated engine history into the runner temp dir.
+ for(const name of Object.keys(receipt.inputs)){
+  await mkdir(dirname(join(changed,name)),{recursive:true});
+  await copyFile(join(core,name),join(changed,name));
+ }
+ const scripts=fileURLToPath(new URL('../scripts/',import.meta.url));
+ const alias=join(work,'aliased-scripts');
+ await symlink(scripts,alias);
+ const aliasedOut=join(work,'alias-output');
+ await run(process.execPath,[join(alias,'build-apex-current.mjs'),core,aliasedOut,sha]);
+ const aliasedReceipt=JSON.parse(await readFile(join(aliasedOut,'Apex-V4.source.json'),'utf8'));
+ assert.deepEqual(aliasedReceipt,receipt);
+
  const path=join(changed,'XauCloud-ApexPullback.mqh');
  const orig=await readFile(path,'utf8');
  await writeFile(path,orig.replace('struct ApexClassroomFrame','// FUTURE_RULE\nstruct ApexClassroomFrame'));
@@ -27,6 +44,14 @@ test('build tracks XauCloud and rejects incompatible changes',{skip:!core},async
  assert.notEqual(newer.productionSources['Apex-V4-Engine.mqh'],receipt.productionSources['Apex-V4-Engine.mqh']);
  await writeFile(path,orig.replace('string ApexXcCandidateGate(', 'string ChangedGate('));
  await assert.rejects(generateCurrent(changed,join(work,'bad'),sha),/Changed shared section/);
+ await writeFile(path,orig.replace('struct ApexClassroomFrame',
+  ['', '#include "Future-Required.mqh"', 'struct ApexClassroomFrame'].join(String.fromCharCode(10))));
+ await assert.rejects(generateCurrent(changed,join(work,'missing-include'),sha),/Missing candidate include: Apex-V4-Engine\.mqh -> Future-Required\.mqh/);
+ const main=join(changed,'XauCloud.mq5');
+ const raw=await readFile(main,'utf8');
+ await writeFile(main,raw.replace('g_apexXcM10EvaluatedThisTick=true;','g_apexXcM10EvaluatedThisTick=false;'));
+ await assert.rejects(generateCurrent(changed,join(work,'bad-marker'),sha),/Changed inherited Apex M10 tick marker count/);
+
 });
 
 test('approved evidence requires the complete matching tuple',async t=>{

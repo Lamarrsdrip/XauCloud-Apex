@@ -12,6 +12,8 @@ import {applyApexV4118} from './build-apex-v4-118.mjs';
 import {applyApexV4119} from './build-apex-v4-119.mjs';
 import {applyApexV4120} from './build-apex-v4-120.mjs';
 
+// Apex V4 build number (4.123: built from XauCloud v6.31.0, owner 18 Dec 2026).
+export const APEX_EA_VERSION='4.123';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const local=name=>readFile(new URL('../ea/'+name,import.meta.url));
 function once(s,a,b){
@@ -94,7 +96,7 @@ export async function generateCurrent(core,out,commit){
  replaceSection('string ApexCandidateGate(','void ApexBasketConsiderNative()',gate+'return reason;\n}\n');
  engine=once(engine,'input bool InpApexStrongPullbacksOnly = true;', 'const bool InpApexStrongPullbacksOnly = true;');
  engine=once(engine,'ApexMarketConditionBlock()', 'XAU_QaMarketConditionBlock()');
- engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120','4.122');
+ engine=once(engine,'ApexMondayBlock(utcNow)', 'XAU_QaApexMondayBlock(utcNow)').replaceAll('4.120',APEX_EA_VERSION);
  const send='   string sendComment="APEX_NATIVE_BASKET";';
  // Outlook baskets: only the 4 M10 rules (checked on the server and by
  // XauCloud) stop them. The H1 market check and the spread filter stay for
@@ -129,7 +131,7 @@ bool ApexPullbackEpisodeExpired(`);
    '   if(!Apex4ObserverAllowed()) return;\n   ApexXcEnsureM10();\n   ApexBasketConsiderNative();\n   if(apexBasketSide!=0) return;');
  engine+='\n'+once(refresh,'   if(g_apexXcM10EvaluatedThisTick)return;','');
  result['Apex-V4-Engine.mqh']=engine;
- result['Apex-V4.mq5']=once(String(result['Apex-V4.mq5']),'#property version   "4.120"','#property version   "4.122"');
+ result['Apex-V4.mq5']=once(String(result['Apex-V4.mq5']),'#property version   "4.120"','#property version   "'+APEX_EA_VERSION+'"');
  result['Apex-V4-Evidence.mqh']=once(String(result['Apex-V4-Evidence.mqh']).replace('v6.29.1','v'+engineVersion),'class Apex4ObserverTrade\n{\npublic:',`class Apex4ObserverTrade
 {
 public:
@@ -149,7 +151,7 @@ public:
   throw Error('Unexpected native order path');
  assertCandidateIncludes(result);
  const evidenceProfile={commit,sha256:inputs['XauCloud.mq5'],buildHash,eaVersion:'XauCloud_v'+engineVersion};
- const receipt={evidenceProfile,eaVersion:'4.122',product:'Apex V4',filename:'Apex-V4.ex5',status:'UNPUBLISHED_SOURCE_CANDIDATE',
+ const receipt={evidenceProfile,eaVersion:APEX_EA_VERSION,product:'Apex V4',filename:'Apex-V4.ex5',status:'UNPUBLISHED_SOURCE_CANDIDATE',
   pinnedXauCloudCommit:commit,engineVersion,inputs,productionSources:{}};
  for(const [name,b] of Object.entries(result)){
   const dest=join(out,name);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,b);receipt.productionSources[name]=hash(b);

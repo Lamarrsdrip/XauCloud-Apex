@@ -1,0 +1,42 @@
+{
+  "evidenceProfile": {
+    "commit": "fd22d670e4fd301f0c80f2ab3eed33dfe30f37ed",
+    "sha256": "908fec47b96a1b7d9d490769028d1b2c6dc80b494450256c5fafbf7e7d80c0c4",
+    "buildHash": "xaucloud-v6307-outlook-only-m10-rules-20261217",
+    "eaVersion": "XauCloud_v6.30.8"
+  },
+  "eaVersion": "4.122",
+  "product": "Apex V4",
+  "filename": "Apex-4.122-Engine-6.30.8.ex5",
+  "pinnedXauCloudCommit": "fd22d670e4fd301f0c80f2ab3eed33dfe30f37ed",
+  "engineVersion": "6.30.8",
+  "inputs": {
+    "XauCloud.mq5": "908fec47b96a1b7d9d490769028d1b2c6dc80b494450256c5fafbf7e7d80c0c4",
+    "XauCloud-ApexPullback.mqh": "5d10126c102b4d2372d6b482a68906a1badb60f7148d9c8e47b06b5c91460a4c",
+    "XauCloud-EntryFilter.mqh": "bfe88dc50e61325cdcf84c771900c4ec3b2b4b74b042b489e4fdf85ff8aa0ec4",
+    "XauCloud-SelfOutlook.mqh": "610f7982e8f00e0b92ef45e043cc9bd60dc6b95a86a19c593935137ebac122a6",
+    "lease/XauCloudLeaseClient.mqh": "5645dd32056f1a63304944c553848640d0238fee1a142e9816ace58b9a7346f2",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8"
+  },
+  "productionSources": {
+    "Apex-V4-Engine.mqh": "a0d97ee1dc145b36c2d01186ca8cec0b7a5521c99e9b27be421dddc961bc84ab",
+    "Apex-V4-Evidence.mqh": "ed47ff13a4deb8f4d628d2ce85494d712916d41a4c4c0d0c169c8eacc5307c50",
+    "lease/XauCloudLeaseClient.mqh": "6f1a7a2a7a2ada52a4a76253fca077b5a4c7560b13794e3d34f4c19666fb0a82",
+    "lease/XauCloudLeaseCrypto.mqh": "1a097d4d8585f5d43cc24a3b052908514f93a0f3524f9570ddeddbbae4877485",
+    "lease/XauCloudLeaseSha256.mqh": "1f20efcc494ea872fb2ee715d9b13d5e65688b6a3068392a87fea32a435399a8",
+    "Apex4-DealReceipts.mqh": "ef0d44c00abc4f3b8106920b1c31ff0a211e8ecf1c1a214fe0cafdee31485658",
+    "Apex-4.122-Engine-6.30.8.mq5": "a76fb571d2e89fa4776cfff254f769cc72b4cced147f283e17f732ad1567f6e1"
+  },
+  "buildSourceCommit": "1f3edc82f0f648093dd187a6ecac890a2c70a972",
+  "sourceTransformation": "Final MetaEditor source removes the tester-only initialization guard and identifies Apex 4.122 / XauCloud 6.30.8 in the startup log.",
+  "compilation": {
+    "environment": "MetaEditor x64 Regular",
+    "result": "0 errors, 0 warnings, 81686 ms elapsed, cpu='X64 Regular'"
+  },
+  "binary": {
+    "sha256": "7d4eb35377457f63fe729f9cf3c573b49c4143c3fd2f818086236711ab3a3431",
+    "sizeBytes": 1307426,
+    "buildTimestamp": "2026-12-17T19:36:19.079957+00:00"
+  }
+}

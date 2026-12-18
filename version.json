@@ -18,15 +18,19 @@
   "nativeBaselineCommit": "a48fffe",
   "nativeRelease": {
     "product": "Apex V4",
-    "version": "4.121",
-    "buildId": "apex-v4-native-4.121",
+    "version": "4.122",
+    "buildId": "apex-v4-native-4.122",
     "filename": "Apex-V4.ex5",
     "sourceFile": "Apex-V4.mq5",
     "buildScript": "scripts/build-apex-current.mjs",
-    "baselineCommit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
-    "sha256": "b8b8939d0c492d255d0eb11e2048ce04a7ca649d445bdc4f9a2f0fd32d88872a",
-    "sourceCommit": "f81fc5c67ead91d2d66600675f1c6399ea61d14d",
+    "baselineCommit": "fd22d670e4fd301f0c80f2ab3eed33dfe30f37ed",
+    "sha256": "7d4eb35377457f63fe729f9cf3c573b49c4143c3fd2f818086236711ab3a3431",
+    "sourceCommit": "1f3edc82f0f648093dd187a6ecac890a2c70a972",
     "approvedFallbacks": [
+      {
+        "version": "4.121",
+        "sha256": "b8b8939d0c492d255d0eb11e2048ce04a7ca649d445bdc4f9a2f0fd32d88872a"
+      },
       {
         "version": "4.120",
         "sha256": "80cbbc6343bd0dada525a57c3e09c6d79dd4b318f91b21c7e831529a8817d0b1"
@@ -42,8 +46,8 @@
     ],
     "engineVersion": "6.30.8",
     "evidenceProfile": {
-      "commit": "5ca593e281056340a114c34a249c8f5e06d8e72c",
-      "sha256": "355316803851f66ba5530eccf03d596dede596385715a509f5269a065fb4268c",
+      "commit": "fd22d670e4fd301f0c80f2ab3eed33dfe30f37ed",
+      "sha256": "908fec47b96a1b7d9d490769028d1b2c6dc80b494450256c5fafbf7e7d80c0c4",
       "buildHash": "xaucloud-v6307-outlook-only-m10-rules-20261217",
       "eaVersion": "XauCloud_v6.30.8"
     }

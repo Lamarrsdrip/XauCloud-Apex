@@ -13,11 +13,10 @@ test('Pullbacks use the shared Outlook market rules from the XauCloud engine',{s
  const receipt=await generateCurrent(core,join(work,'out'),sha);
  const engine=await readFile(join(work,'out','Apex-V4-Engine.mqh'),'utf8');
  const source=await readFile(join(work,'out','Apex-V4.mq5'),'utf8');
- assert.equal(receipt.eaVersion,'4.123');
- assert.match(source,/#property version\s+"4\.123"/);
+ assert.equal(receipt.eaVersion,'4.122');
+ assert.match(source,/#property version\s+"4\.122"/);
  const gate=engine.slice(engine.indexOf('string ApexCandidateGate('),engine.indexOf('void ApexBasketConsiderNative()'));
- // 6.31.0 changes only the XauCloud Outlook rules; the Pullback gate is the 6.30.8 one.
- if(['6.30.8','6.31.0'].includes(receipt.engineVersion)){
+ if(receipt.engineVersion==='6.30.8'){
   const pinned=await readFile(join(core,'XauCloud-ApexPullback.mqh'),'utf8');
   const start=pinned.indexOf('string ApexXcCandidateGate(');
   const end=pinned.indexOf('// Incomplete history is retryable;',start);

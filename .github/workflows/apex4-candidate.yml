@@ -11,6 +11,10 @@ on:
       - 'server.mjs'
       - 'astra/**'
       - '.github/workflows/apex4-candidate.yml'
+      - 'ea/Apex-V4-Shadow*.mqh'
+      - 'research/shadow/**'
+      - 'tests/apex-v4-shadow-build.test.mjs'
+      - 'tests/native/shadow_core*'
 jobs:
   apex4:
     runs-on: ubuntu-latest
@@ -21,5 +25,11 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+      - run: node --test tests/apex-v4-shadow-build.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pandas numpy scikit-learn
+      - run: python3 -m unittest research/shadow/test_analyze.py
       - run: node --experimental-strip-types --test intelligence/tests/*.test.ts
       - run: node --check server.mjs && node --check astra/service.mjs && node --check astra/chat.mjs && node --check intelligence/apex4-runtime.mjs && node --check scripts/train-apex4-knowledge.mjs && node --check scripts/export-xaucloud-v4-knowledge.mjs
